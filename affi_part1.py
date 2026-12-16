@@ -64,7 +64,11 @@ class AppPart1:
         self.set_btn.bind(on_release=lambda *a: self.open_settings())
         top.add_widget(self.set_btn)
         top.add_widget(make_label(ASSISTANT_NAME, 22, TEXT, bold=True, halign="center"))
-        self.mood_btn = PillButton("Mood", size_hint_x=None, width=dp(96))
+        self.mute_btn = PillButton("Mute" if self.settings.get("speak", True) else "Unmute",
+                                   size_hint_x=None, width=dp(92))
+        self.mute_btn.bind(on_release=lambda *a: self.toggle_mute())
+        top.add_widget(self.mute_btn)
+        self.mood_btn = PillButton("Mood", size_hint_x=None, width=dp(84))
         self.mood_btn.bind(on_release=lambda *a: self.open_mood_sheet())
         top.add_widget(self.mood_btn)
         root.add_widget(top)
@@ -220,6 +224,23 @@ class AppPart1:
     def reply(self, key, **kw):
         text = MOODS[self.mood][key].format(**kw)
         self.say(text)
+
+
+    # ---------- mute / unmute AFFI's voice ----------
+    def toggle_mute(self):
+        on = not self.settings.get("speak", True)
+        self.settings["speak"] = on
+        self.save_settings()
+        self.mute_btn.text = "Mute" if on else "Unmute"
+        if not on:
+            try:
+                if self.tts is not None:
+                    self.tts.stop()            # stop talking right now
+            except Exception:
+                pass
+            self.heard_lbl.text = "> AFFI mute: ab sirf likh ke jawab degi"
+        else:
+            self.heard_lbl.text = "> AFFI unmute: ab bol ke jawab degi"
 
 
     # ---------- text to speech ----------
