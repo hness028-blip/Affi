@@ -44,7 +44,12 @@ class AppPart7:
                 self.settings.get("speed", "Normal"), 1.0)
             self.tts.setPitch(float(m["pitch"]))
             self.tts.setSpeechRate(float(m["speed"]) * rate)
-            r = self.tts.speak(text, queue_mode, None, "affi")
+            from jnius import autoclass as _ac
+            jtext = _ac("java.lang.String")(str(text))
+            try:
+                r = self.tts.speak(jtext, int(queue_mode), None, "affi")
+            except Exception:
+                r = self.tts.speak(jtext, int(queue_mode), None)
             if r != 0:
                 self.mic_state_lbl.text = "Awaaz error (TTS %s)" % r
         except Exception as e:
