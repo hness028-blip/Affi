@@ -1,6 +1,6 @@
 [app]
 title = My App
-package.name = myapp
+android.permissions = RECORD_AUDIO,INTERNET,QUERY_ALL_PACKAGES,WAKE_LOCK
 package.domain = org.affi
 source.dir = .
 source.include_exts = py
