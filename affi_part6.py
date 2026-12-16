@@ -178,8 +178,130 @@ class AppPart6:
             ans = self._call_gemini(key, "Reply with one word.",
                                     [{"role": "user", "parts": [{"text": "Say OK"}]}],
                                     max_wait=40, fast=True)
+            self._spoke_stream = False
             out.append("[OK]  Gemini jawab (%.1fs): %s" % (time.time() - t0, ans[:40]))
         except Exception as e:
             out.append("[XX]  Gemini (%.1fs): %s" % (time.time() - t0, " ".join(str(e).split())[:220]))
         text = "\n".join(self.test_text[:-1] + out)
         Clock.schedule_once(lambda dt: self.show_text("Self Test (poora)", text, copy=True))
+
+    # =============== SPEED: start speaking while the answer is still coming ===============
+    def on_start(self):
+        # load the model list in the background so the first question is faster
+        key = self.get_key()
+        if key and ANDROID:
+            threading.Thread(target=self._warm_up, args=(key,), daemon=True).start()
+
+    def _warm_up(self, key):
+        try:
+            import certifi
+            ctx = ssl.create_default_context(cafile=certifi.where())
+        except Exception:
+            ctx = ssl.create_default_context()
+        try:
+            self.pick_models(key, ctx)
+        except Exception:
+            pass
+
+    def _call_gemini(self, key, system, contents, max_wait=40, fast=True):
+        """Chat answers are streamed: each sentence is spoken as soon as it arrives."""
+        self._spoke_stream = False
+        if fast and ANDROID and self.settings.get("speak", True):
+            try:
+                return self._stream_gemini(key, system, contents)
+            except Exception:
+                self._spoke_stream = False      # fall back to the normal way
+        return super()._call_gemini(key, system, contents, max_wait=max_wait, fast=fast)
+
+    def _stream_gemini(self, key, system, contents):
+        try:
+            import certifi
+            ctx = ssl.create_default_context(cafile=certifi.where())
+        except Exception:
+            ctx = ssl.create_default_context()
+        model = self.pick_models(key, ctx)[0]
+        cfg = {"maxOutputTokens": 400}
+        if "2.5" in model:
+            cfg["thinkingConfig"] = {"thinkingBudget": 0}
+        else:
+            cfg["thinkingConfig"] = {"thinkingLevel": "minimal"}
+        body = json.dumps({"system_instruction": {"parts": [{"text": system}]},
+                           "contents": contents, "generationConfig": cfg}).encode("utf-8")
+        url = ("https://generativelanguage.googleapis.com/v1beta/models/%s:"
+               "streamGenerateContent?alt=sse" % model)
+        req = urllib.request.Request(url, data=body, method="POST",
+                                     headers={"Content-Type": "application/json",
+                                              "x-goog-api-key": key})
+        full, spoken_upto, stop_speaking = "", 0, False
+        Clock.schedule_once(lambda dt: setattr(self.heard_lbl, "text",
+                                               "> soch raha hoon... (%s)" % model))
+        with urllib.request.urlopen(req, timeout=20, context=ctx) as r:
+            for raw in r:
+                line = raw.decode("utf-8", "ignore").strip()
+                if not line.startswith("data:"):
+                    continue
+                try:
+                    chunk = json.loads(line[5:].strip())
+                    parts = chunk["candidates"][0]["content"]["parts"]
+                except Exception:
+                    continue
+                full += "".join(p.get("text", "") for p in parts if not p.get("thought"))
+                if stop_speaking:
+                    continue
+                visible = full.split("[[")[0]
+                if "[[" in full:
+                    stop_speaking = True
+                # speak every finished sentence right away
+                cut = max(visible.rfind(c, spoken_upto) for c in ".!?\n")
+                if stop_speaking:
+                    cut = len(visible) - 1
+                if cut >= spoken_upto:
+                    piece = visible[spoken_upto:cut + 1].strip()
+                    spoken_upto = cut + 1
+                    if piece:
+                        self._spoke_stream = True
+                        Clock.schedule_once(lambda dt, t=piece: self._speak_add(t))
+        visible = full.split("[[")[0]
+        rest = visible[spoken_upto:].strip()
+        if rest:
+            self._spoke_stream = True
+            Clock.schedule_once(lambda dt, t=rest: self._speak_add(t))
+        if not full.strip():
+            raise Exception("empty stream")
+        return full.strip()
+
+    def _speak_add(self, text):
+        self.heard_lbl.text = "> " + text
+        if self.tts is None:
+            return
+        try:
+            m = MOODS[self.mood]
+            if self.settings.get("lang", "en-IN").startswith("en"):
+                self.tts.setLanguage(Locale("en", "IN"))
+            else:
+                self.tts.setLanguage(Locale("hi", "IN"))
+            rate = {"Slow": 0.8, "Normal": 1.0, "Fast": 1.25}.get(
+                self.settings.get("speed", "Normal"), 1.0)
+            self.tts.setPitch(float(m["pitch"]))
+            self.tts.setSpeechRate(float(m["speed"]) * rate)
+            self.tts.speak(text, 1, None, "affi")      # 1 = QUEUE_ADD (after the last one)
+        except Exception:
+            pass
+
+    def say(self, text):
+        # the chat answer was already spoken sentence by sentence: only show it
+        if getattr(self, "_spoke_stream", False):
+            self._spoke_stream = False
+            self.heard_lbl.text = "> " + text
+            return
+        super().say(text)
+
+    def restart_listening(self):
+        # wait until AFFI has finished speaking, so the mic does not hear itself
+        try:
+            if self.tts is not None and self.tts.isSpeaking():
+                Clock.schedule_once(lambda dt: self.restart_listening(), 0.5)
+                return
+        except Exception:
+            pass
+        super().restart_listening()
