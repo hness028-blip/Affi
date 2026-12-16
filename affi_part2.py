@@ -1,426 +1,476 @@
 # AFFI - part of the AFFI assistant app. Do not run this file directly;
-# main.py starts the app.
+# main.py starts the app (it loads this file by itself).
+# This part: everyday tools
+#   "tools dikhao"            -> list of every tool (tap to use)
+#   "photo se text"           -> pick a photo, AFFI writes out its text
+#   "tasveer banao <idea>"    -> AI picture, saved in Pictures/AFFI
+#   "card banao <text>"       -> pretty text card picture (for status / posts)
+#   "note <text>", "notes dikhao", "notes clear"
+#   "speed test"              -> internet download speed
+#   "phone info"              -> model, Android, storage, RAM
+#   "convert 5 km to mile"    -> km/mile, kg/pound, c/f, feet/cm, inch/cm, liter/gallon
+#   "umar 15-08-1998"         -> exact age
+#   "toss", "dice", "random 1 100"
 from affi_base import *  # noqa
 from affi_widgets import *  # noqa
+import random
+import threading
+import time
 
+IMG_REQ = 5202
 
-
-# Which language AFFI replies in, for each "Sunne ki zabaan" choice.
-# The voice reads the reply, so it must be in that language's own script.
-LANG_REPLY = {
-    "en-IN": "",                                   # default: Roman Urdu (rules above)
-    "ur-PK": "IMPORTANT: Always reply in Urdu, written in Urdu script (اردو), "
-             "not in English letters.",
-    "hi-IN": "IMPORTANT: Always reply in Hindi, written in Devanagari script (हिन्दी).",
-    "fa-IR": "IMPORTANT: Always reply in Persian (Farsi), written in Persian script (فارسی).",
-    "en-US": "IMPORTANT: Always reply in simple English.",
+CONVERT = {
+    ("km", "mile"): 0.621371, ("mile", "km"): 1.609344,
+    ("kg", "pound"): 2.204623, ("pound", "kg"): 0.453592,
+    ("feet", "cm"): 30.48, ("cm", "feet"): 1 / 30.48,
+    ("inch", "cm"): 2.54, ("cm", "inch"): 1 / 2.54,
+    ("meter", "feet"): 3.28084, ("feet", "meter"): 0.3048,
+    ("liter", "gallon"): 0.264172, ("gallon", "liter"): 3.785412,
+    ("gram", "tola"): 1 / 11.6638, ("tola", "gram"): 11.6638,
 }
-LANG_NAMES = {"en-IN": "Roman Urdu", "ur-PK": "Urdu", "hi-IN": "Hindi",
-              "fa-IR": "Farsi", "en-US": "English"}
+UNIT_ALIASES = {"kms": "km", "kilometer": "km", "miles": "mile", "kgs": "kg", "kilo": "kg",
+                "pounds": "pound", "lb": "pound", "lbs": "pound", "foot": "feet", "ft": "feet",
+                "inches": "inch", "meters": "meter", "m": "meter", "liters": "liter",
+                "litre": "liter", "l": "liter", "gallons": "gallon", "grams": "gram",
+                "g": "gram", "tolay": "tola", "c": "c", "celsius": "c", "f": "f",
+                "fahrenheit": "f"}
 
-class AppPart2:
-    # ---------- settings screen ----------
-    def open_settings(self):
-        sheet = ModalView(size_hint=(0.96, 0.92), background_color=(0, 0, 0, 0.6),
-                          background="", auto_dismiss=True)
-        box = Card(orientation="vertical", radius=22, fill=SHEET,
-                   padding=(dp(16), dp(12)), spacing=dp(8))
-        head = BoxLayout(size_hint_y=None, height=dp(44))
-        head.add_widget(make_label("Settings", 22, TEXT, bold=True))
-        close = PillButton("Close", size_hint_x=None, width=dp(90))
-        close.bind(on_release=lambda *a: sheet.dismiss())
-        head.add_widget(close)
-        box.add_widget(head)
-
-        sv = ScrollView()
-        body = GridLayout(cols=1, spacing=dp(8), size_hint_y=None,
-                          padding=(0, dp(4), 0, dp(20)))
-        body.bind(minimum_height=body.setter("height"))
-
-        def title(t, sub=None):
-            body.add_widget(make_label(t, 16, TEXT, bold=True, height=28))
-            if sub:
-                body.add_widget(make_label(sub, 12, MUTED, height=20))
-
-        def choice(key, options, labels=None, after=None):
-            row = GridLayout(cols=min(len(options), 3), spacing=dp(8),
-                             size_hint_y=None,
-                             height=dp(50) * ((len(options) + 2) // 3))
-            btns = []
-
-            def paint():
-                for b, v in btns:
-                    b.border_color.rgba = (*CYAN, 1) if self.settings.get(key) == v else BORDER
-
-            for i, v in enumerate(options):
-                b = PillButton(labels[i] if labels else str(v))
-                btns.append((b, v))
-
-                def pick(_b, v=v):
-                    self.settings[key] = v
-                    self.save_settings()
-                    paint()
-                    if after:
-                        after(v)
-                b.bind(on_release=pick)
-                row.add_widget(b)
-            body.add_widget(row)
-            Clock.schedule_once(lambda dt: paint(), 0)
-
-        # name
-        title("Aapka naam")
-        name_row = BoxLayout(size_hint_y=None, height=dp(48), spacing=dp(8))
-        name_in = TextInput(text=self.settings["name"], multiline=False, font_size=sp(15),
-                            background_color=CARD, foreground_color=TEXT,
-                            cursor_color=(*CYAN, 1), padding=(dp(12), dp(14)))
-        name_row.add_widget(name_in)
-        save_name = PillButton("Save", size_hint_x=None, width=dp(80))
-
-        def do_name(*a):
-            n = name_in.text.strip() or "Aftab"
-            self.settings["name"] = n
-            self.save_settings()
-            self.name_lbl.text = n
-            self.heard_lbl.text = "> naam save: " + n
-        save_name.bind(on_release=do_name)
-        name_row.add_widget(save_name)
-        body.add_widget(name_row)
-
-        # key (not needed when AFFI runs through the owner's server)
-        if not getattr(self, "server_on", lambda: False)():
-            title("Gemini API key", "Saved: " + self.mask(self.get_key()))
-            kb = PillButton("Key badlo / Test karo", size_hint_y=None, height=dp(50))
-            kb.bind(on_release=lambda *a: (sheet.dismiss(), self.open_key_sheet()))
-            body.add_widget(kb)
-
-        # theme
-        title("Theme / Design", "Badalne ke baad app band karke dobara kholiye")
-        choice("theme", THEME_NAMES, after=lambda v: setattr(
-            self.heard_lbl, "text", "> theme '%s' agli baar app kholne pe lagegi" % v))
-
-        # language
-        title("Sunne ki zabaan", "Mic aapki baat kis zabaan mein samjhe")
-        choice("lang", ["en-IN", "ur-PK", "hi-IN", "fa-IR", "en-US"],
-               ["Roman Urdu", "Urdu", "Hindi", "Farsi", "English"],
-               after=lambda v: self.language_changed(v))
-
-        # speed
-        title("Bolne ki speed")
-        choice("speed", ["Slow", "Normal", "Fast"])
-
-        # speak replies
-        title("Jawab bol ke sunaye?")
-        choice("speak", [True, False], ["Haan", "Nahi"])
-
-        # auto mic
-        title("App khulte hi mic on ho?")
-        choice("auto_mic", [True, False], ["Haan", "Nahi"])
-
-        # memory
-        title("Yaadein", "AFFI ko %d baatein yaad hain" % len(self.memories))
-        mem_row = BoxLayout(size_hint_y=None, height=dp(50), spacing=dp(8))
-        see = PillButton("Dekho")
-        see.bind(on_release=lambda *a: self.show_text(
-            "AFFI ko yaad hai", "\n".join("- " + m for m in self.memories) or "Abhi kuch yaad nahi."))
-        forget = PillButton("Sab mitao")
-
-        def do_forget(*a):
-            self.memories = []
-            self.save_json("affi_memory.json", self.memories)
-            self.heard_lbl.text = "> saari yaadein mit gayin"
-        forget.bind(on_release=do_forget)
-        mem_row.add_widget(see)
-        mem_row.add_widget(forget)
-        body.add_widget(mem_row)
-
-        title("Baat-cheet ki history")
-        chat_clear = PillButton("Chat history mitao", size_hint_y=None, height=dp(50))
-
-        def do_chat_clear(*a):
-            self.history = []
-            self.save_json("affi_chat.json", self.history)
-            self.heard_lbl.text = "> chat history mit gayi"
-        chat_clear.bind(on_release=do_chat_clear)
-        body.add_widget(chat_clear)
-
-        st = PillButton("Self Test (sab check karo)", size_hint_y=None, height=dp(50))
-        st.bind(on_release=lambda *a: (sheet.dismiss(), self.self_test()))
-        body.add_widget(st)
-        body.add_widget(make_label("AFFI v1.6", 12, MUTED, halign="center", height=30))
-
-        sv.add_widget(body)
-        box.add_widget(sv)
-        sheet.add_widget(box)
-        sheet.open()
+TOOL_LIST = [
+    ("PDF Tools", "pdf tools"), ("Photo se text", "photo se text"),
+    ("Tasveer banao", "tasveer banao"), ("Text card", "card banao"),
+    ("To-do list", "todo list"), ("Notes", "notes dikhao"),
+    ("Speed test", "speed test"), ("Phone info", "phone info"),
+    ("SIM info", "sim info"), ("Secret codes", "secret codes"),
+    ("Packages", "packages"), ("QR scan", "qr scan"),
+    ("WiFi check", "wifi check"), ("Security scan", "security check"),
+    ("Password banao", "password banao"), ("Toss / Dice", "toss"),
+    ("Meri SIMs (CNIC)", "meri sims"),
+]
 
 
-    # ---------- API key ----------
-    def key_file(self):
-        return os.path.join(self.user_data_dir, "affi_key.txt")
+class AppPart12:
 
-
-    def get_key(self):
-        # read from the plain file first, then the json store
+    def run_command(self, text, original=None):
+        raw = (original or text or "").strip()
+        t = (text or "").lower().strip()
         try:
-            with open(self.key_file(), encoding="utf-8") as f:
-                k = f.read().strip()
-            if k:
-                return k
-        except Exception:
-            pass
-        try:
-            return self.store.get("ai")["key"] if self.store.exists("ai") else ""
-        except Exception:
-            return ""
-
-
-    def save_key(self, key):
-        key = "".join(key.split())          # remove spaces / new lines
-        ok = False
-        try:
-            os.makedirs(self.user_data_dir, exist_ok=True)
-            with open(self.key_file(), "w", encoding="utf-8") as f:
-                f.write(key)
-            ok = True
-        except Exception:
-            pass
-        try:
-            self.store.put("ai", key=key)
-            ok = True
-        except Exception:
-            pass
-        return ok and self.get_key() == key
-
-
-    @staticmethod
-    def mask(key):
-        return (key[:4] + "..." + key[-4:]) if len(key) > 10 else "(khaali)"
-
-
-    def open_key_sheet(self):
-        sheet = ModalView(size_hint=(0.94, None), height=dp(330),
-                          pos_hint={"center_x": 0.5, "top": 0.97},
-                          background_color=(0, 0, 0, 0.6), background="",
-                          auto_dismiss=True)
-        box = Card(orientation="vertical", radius=22, fill=SHEET,
-                   padding=(dp(18), dp(14)), spacing=dp(10))
-        box.add_widget(make_label("Gemini API key", 20, TEXT, bold=True, height=30))
-        status = make_label("Saved key: " + self.mask(self.get_key()), 13, MUTED, height=22)
-        box.add_widget(status)
-        key_in = TextInput(text="", multiline=False,
-                           hint_text="Key yahan paste karein (AIza...)", font_size=sp(14),
-                           background_color=CARD, foreground_color=TEXT,
-                           hint_text_color=MUTED, cursor_color=(*CYAN, 1),
-                           size_hint_y=None, height=dp(48), padding=(dp(12), dp(14)))
-        box.add_widget(key_in)
-        row = BoxLayout(size_hint_y=None, height=dp(50), spacing=dp(10))
-        paste = PillButton("Paste")
-        save = PillButton("Save")
-        test = PillButton("Test")
-
-        def do_paste(*a):
-            try:
-                key_in.text = (Clipboard.paste() or "").strip()
-            except Exception:
-                key_in.text = ""
-            if not key_in.text:
-                status.text = "Clipboard khaali hai. Pehle key copy karein."
-
-        def do_save(*a):
-            k = "".join(key_in.text.split())
-            if len(k) < 20:
-                status.text = "Key bahut chhoti hai, poori paste karein."
+            if self._p12_handle(t, raw):
                 return
-            if self.save_key(k):
-                status.text = "Saved: " + self.mask(k) + "  (ab Test dabaiye)"
-                key_in.text = ""
-                self.heard_lbl.text = "> key save ho gayi"
-            else:
-                status.text = "Save nahi hui. Screenshot bhejein."
-
-        def do_test(*a):
-            if not self.get_key():
-                status.text = "Pehle key save karein."
-                return
-            status.text = "Test ho raha hai..."
-            sheet.dismiss()
-            self.ask_ai("Sirf itna bolo: AFFI tayyar hai")
-
-        paste.bind(on_release=do_paste)
-        save.bind(on_release=do_save)
-        test.bind(on_release=do_test)
-        for b in (paste, save, test):
-            row.add_widget(b)
-        box.add_widget(row)
-        box.add_widget(make_label("Key sirf is phone mein save hoti hai.", 12, MUTED, height=20))
-        box.add_widget(Widget())
-        sheet.add_widget(box)
-        sheet.open()
-
-
-    # ---------- AI ----------
-    def send_typed(self):
-        text = self.input.text.strip()
-        self.input.text = ""
-        if text:
-            self.heard_lbl.text = "> " + text
-            self.run_command(text.lower(), original=text)
-
-
-    def ask_ai(self, text, force_kind=None, source="main"):
-        key = self.get_key()
-        if not key:
-            self.say("Pehle upar Key button dabaa ke Gemini ki key daaliye.")
-            return
-        if self.busy:
-            return                      # still working on the last question
-        low = text.lower()
-        if force_kind:
-            kind = force_kind
-        elif any(w in low for w in SITE_WORDS):
-            kind = "site"
-        elif any(w in low for w in CODE_WORDS):
-            kind = "code"
-        else:
-            kind = "chat"
-        img = getattr(self, "pending_image", None) if source == "main" else None
-        self.pending_image = None
-        if img:
-            kind = "chat"
-        if self.chat_open and source == "main":
-            self.add_bubble("user", ("[Picture]  " if img else "") + text)
-            self.chat_typing(True)
-        self.busy = True
-        self.stop_listening()
-        self.set_status("THINKING")
-        self.heard_lbl.text = {"chat": "> soch raha hoon...",
-                               "site": "> website ban rahi hai, 1 minute...",
-                               "code": "> code likh raha hoon..."}[kind]
-        threading.Thread(target=self._ai_worker, args=(text, kind, key, source, img),
-                         daemon=True).start()
-
-
-    def _ai_worker(self, text, kind, key, source="main", img=None):
-        actions = []
-        try:
-            if kind == "code" and source == "coding":
-                system = ("You are an expert programmer. " + CODE_RULES)
-                contents = [{"role": "user", "parts": [{"text": text}]}]
-            elif kind == "site":
-                system = SITE_RULES
-                contents = [{"role": "user", "parts": [{"text": text}]}]
-            else:
-                name = self.settings.get("name", "Aftab")
-                facts = "; ".join(self.memories[-40:]) or "nothing yet"
-                now = datetime.datetime.now().strftime("%A %d %B %Y, %H:%M")
-                system = (BASE_RULES.format(name=name) + MOOD_STYLE.get(self.mood, "")
-                          + MEMORY_RULES.format(name=name, facts=facts)
-                          + ACTION_RULES.format(name=name, now=now))
-                system += " " + LANG_REPLY.get(self.settings.get("lang", "en-IN"), "")
-                if self.last_sms:
-                    system += " Recent SMS he got: " + " | ".join(
-                        "%s: %s" % (a, b[:150]) for a, b in self.last_sms[:5])
-                if kind == "code":
-                    system += " " + CODE_RULES
-                contents = self.history[-12:] + [{"role": "user", "parts": [{"text": text}]}]
-                if img:
-                    import base64
-                    with open(img, "rb") as f:
-                        data = base64.b64encode(f.read()).decode("ascii")
-                    contents[-1] = {"role": "user", "parts": [
-                        {"inline_data": {"mime_type": "image/jpeg", "data": data}},
-                        {"text": text}]}
-                    text = "[Picture] " + text       # history keeps only the text
-            answer = self._call_gemini(key, system, contents,
-                                       max_wait=90 if kind == "site" else (60 if kind == "code" else 40),
-                                       fast=(kind == "chat"))
-            if kind == "chat":
-                answer, actions = self.take_actions(answer)
-            if kind != "site" and source != "coding":
-                answer = self.take_memories(answer)
-                self.history.append({"role": "user", "parts": [{"text": text}]})
-                self.history.append({"role": "model", "parts": [{"text": answer}]})
-                self.history = self.history[-20:]
-                self.save_json("affi_chat.json", self.history)
-            Clock.schedule_once(lambda dt: self._ai_done(kind, text, answer, None,
-                                                         source, actions))
         except Exception as e:
-            err = str(e)
-            Clock.schedule_once(lambda dt: self._ai_done(kind, text, "", err, source, []))
+            self._t12("Tool error: " + str(e)[:70], "Tool mein masla aaya.")
+            return
+        return super().run_command(text, original)
 
+    def _t12(self, text, speak=None):
+        def ui(dt):
+            try:
+                self.heard_lbl.text = "> " + text
+            except Exception:
+                pass
+            try:
+                self.say(speak or text)
+            except Exception:
+                pass
+        Clock.schedule_once(ui)
 
-    def _call_gemini(self, key, system, contents, max_wait=40, fast=True):
-        try:
-            import certifi
-            ctx = ssl.create_default_context(cafile=certifi.where())
-        except Exception:
-            ctx = ssl.create_default_context()
-
-        def make_body(model, think_off):
-            body = {"system_instruction": {"parts": [{"text": system}]},
-                    "contents": contents}
-            cfg = {}
-            if fast:
-                cfg["maxOutputTokens"] = 400          # short spoken replies
-            if think_off:
-                # answer straight away instead of "thinking" first (much faster)
-                if "2.5" in model:
-                    cfg["thinkingConfig"] = {"thinkingBudget": 0}
+    def _p12_handle(self, t, raw):
+        if t in ("tools", "tools dikhao", "all tools", "saare tools", "tool list", "menu"):
+            self.tools_menu()
+            return True
+        if t in ("photo se text", "text nikalo", "snap text", "photo text", "image to text",
+                 "tasveer se text", "scan text"):
+            self._img_pick("ocr")
+            return True
+        for w in ("tasveer banao", "tasveer bana do", "image banao", "picture banao",
+                  "photo banao", "image create", "draw "):
+            if t.startswith(w):
+                idea = raw[len(w):].strip(" :")
+                if not idea:
+                    self._ask_text("Kis cheez ki tasveer?", "jaise: pahaar par chand raat",
+                                   lambda s: self.image_create(s))
                 else:
-                    cfg["thinkingConfig"] = {"thinkingLevel": "minimal"}
-            if cfg:
-                body["generationConfig"] = cfg
-            return json.dumps(body).encode("utf-8")
+                    self.image_create(idea)
+                return True
+        for w in ("card banao", "text card", "card bana do", "status card"):
+            if t.startswith(w):
+                words = raw[len(w):].strip(" :")
+                if not words:
+                    self._ask_text("Card par kya likhna hai?", "apni baat likhein",
+                                   lambda s: self.text_card(s))
+                else:
+                    self.text_card(words)
+                return True
+        if t.startswith("note "):
+            note = raw[5:].strip()
+            notes = self.load_json("affi_notes.json", [])
+            notes.append({"t": time.strftime("%d %b %H:%M"), "n": note})
+            self.save_json("affi_notes.json", notes)
+            self._t12("Note save: " + note, "Note save ho gaya.")
+            return True
+        if t in ("notes", "notes dikhao", "meri notes", "my notes"):
+            notes = self.load_json("affi_notes.json", [])
+            if not notes:
+                self._t12("Koi note nahi. Likhein: note doodh lana hai")
+            else:
+                self.show_text("Notes", "\n\n".join("%d) [%s] %s" % (i + 1, x["t"], x["n"])
+                                                     for i, x in enumerate(notes)), copy=True)
+            return True
+        if t in ("notes clear", "notes saaf karo", "notes delete"):
+            self.save_json("affi_notes.json", [])
+            self._t12("Saari notes mita di.")
+            return True
+        if t in ("speed test", "internet speed", "net speed", "speed check"):
+            self._t12("Speed test ho raha hai, 10 second...")
+            threading.Thread(target=self.speed_test, daemon=True).start()
+            return True
+        if t in ("phone info", "device info", "mobile info", "phone details"):
+            self.phone_info()
+            return True
+        if t.startswith("convert "):
+            self.convert(t[8:])
+            return True
+        for w in ("umar ", "age ", "meri umar "):
+            if t.startswith(w):
+                self.age_calc(t[len(w):])
+                return True
+        if t in ("toss", "coin", "sikka", "coin toss", "toss karo"):
+            r = random.choice(["Head", "Tail"])
+            self._t12("Toss: " + r, r + " aaya!")
+            return True
+        if t in ("dice", "dice roll", "paasa", "ludo dice"):
+            r = random.randint(1, 6)
+            self._t12("Dice: %d" % r, "%d aaya!" % r)
+            return True
+        if t.startswith("random"):
+            nums = [int(x) for x in re.findall(r"\d+", t)]
+            a, b = (nums[0], nums[1]) if len(nums) >= 2 else (1, nums[0] if nums else 100)
+            r = random.randint(min(a, b), max(a, b))
+            self._t12("Random (%d-%d): %d" % (min(a, b), max(a, b), r), str(r))
+            return True
+        return False
 
-        last_err = "unknown error"
-        import time
-        deadline = time.time() + max_wait        # chat: 40s, website: 90s
-        for attempt in range(2):                 # 2 rounds over all models
-            models = list(self.pick_models(key, ctx))
-            if not fast:   # code / website: stronger (non-lite) models first
-                models.sort(key=lambda m: "lite" in m)
-            for model in models:
-                think_off = True
-                for _try in range(2):            # 2nd try = without the speed setting
-                    left = deadline - time.time()
-                    if left < 3:
-                        raise Exception("TIMEOUT " + last_err)
-                    Clock.schedule_once(lambda dt, m=model: setattr(
-                        self.heard_lbl, "text", "> soch raha hoon... (%s)" % m))
-                    req = urllib.request.Request(
-                        GEMINI_URL.format(model=model), data=make_body(model, think_off),
-                        method="POST",
-                        headers={"Content-Type": "application/json", "x-goog-api-key": key})
-                    try:
-                        with urllib.request.urlopen(req, timeout=min(20 if fast else 45, left),
-                                                    context=ctx) as r:
-                            data = json.loads(r.read().decode("utf-8"))
-                        parts = data["candidates"][0]["content"]["parts"]
-                        text = "".join(p.get("text", "") for p in parts
-                                       if not p.get("thought")).strip()
-                        if text:
-                            return text
-                        last_err = "empty answer"
-                        break
-                    except urllib.error.HTTPError as e:
-                        msg = e.read().decode("utf-8", "ignore")[:300]
-                        last_err = "HTTP %d: %s" % (e.code, msg)
-                        if e.code in (401, 403) or "API_KEY" in msg or "API key" in msg:
-                            raise Exception(last_err)   # bad key: no point retrying
-                        if e.code == 400 and think_off:
-                            think_off = False            # speed setting not supported
-                            continue
-                        break   # 404 = model not found, 429 = limit, 5xx = busy
-                    except (KeyError, IndexError):
-                        last_err = "blocked or empty answer"
-                        break
-                    except Exception as e:          # timeout / no internet / ssl
-                        last_err = "NET " + str(e)[:120]
-                        break
-            Clock.schedule_once(lambda dt: setattr(self.heard_lbl, "text",
-                                                   "> server busy, dobara try..."))
-            if time.time() + 2 < deadline:
-                time.sleep(1)
-        raise Exception(last_err)
+    # ---------------- tools menu ----------------
+    def tools_menu(self):
+        sheet = ModalView(size_hint=(0.95, 0.88), background_color=(0, 0, 0, 0.7),
+                          background="")
+        box = Card(orientation="vertical", radius=22, fill=SHEET,
+                   padding=(dp(14), dp(12)), spacing=dp(8))
+        box.add_widget(make_label("AFFI Tools", 22, TEXT, bold=True, height=34))
+        box.add_widget(make_label("Built by Aftab", 13, MUTED, height=22))
+        sv = ScrollView()
+        grid = GridLayout(cols=2, spacing=dp(8), size_hint_y=None)
+        grid.bind(minimum_height=grid.setter("height"))
+        for label, cmd in TOOL_LIST:
+            b = PillButton(label, size_hint_y=None, height=dp(54))
 
+            def go(_b, cmd=cmd):
+                sheet.dismiss()
+                Clock.schedule_once(lambda dt: self.run_command(cmd), 0.2)
+            b.bind(on_release=go)
+            grid.add_widget(b)
+        sv.add_widget(grid)
+        box.add_widget(sv)
+        close = PillButton("Close", size_hint_y=None, height=dp(50))
+        close.bind(on_release=lambda *a: sheet.dismiss())
+        box.add_widget(close)
+        sheet.add_widget(box)
+        sheet.open()
 
+    def _ask_text(self, title, hint, on_ok):
+        sheet = ModalView(size_hint=(0.92, 0.4), background_color=(0, 0, 0, 0.7),
+                          background="")
+        box = Card(orientation="vertical", radius=22, fill=SHEET,
+                   padding=(dp(14), dp(12)), spacing=dp(8))
+        box.add_widget(make_label(title, 19, TEXT, bold=True, height=30))
+        ti = TextInput(hint_text=hint, font_size=sp(16),
+                       background_color=(0.02, 0.03, 0.06, 1),
+                       foreground_color=TEXT, hint_text_color=MUTED)
+        box.add_widget(ti)
+        row = BoxLayout(size_hint_y=None, height=dp(50), spacing=dp(10))
+        ok = PillButton("Banao")
+
+        def do(*a):
+            s = ti.text.strip()
+            sheet.dismiss()
+            if s:
+                on_ok(s)
+        ok.bind(on_release=do)
+        cancel = PillButton("Close")
+        cancel.bind(on_release=lambda *a: sheet.dismiss())
+        row.add_widget(ok)
+        row.add_widget(cancel)
+        box.add_widget(row)
+        sheet.add_widget(box)
+        sheet.open()
+
+    # ---------------- photo -> text (uses AFFI's AI) ----------------
+    def _img_pick(self, why):
+        if not ANDROID:
+            self._t12("Ye sirf phone par chalta hai.")
+            return
+        self._img_why = why
+        try:
+            from android import activity
+            if not getattr(self, "_img12_bound", False):
+                activity.bind(on_activity_result=self._img12_result)
+                self._img12_bound = True
+            it = Intent(Intent.ACTION_GET_CONTENT)
+            it.setType("image/*")
+            it.addCategory(Intent.CATEGORY_OPENABLE)
+            PythonActivity.mActivity.startActivityForResult(it, IMG_REQ)
+            self._t12("Photo chuniye...", "Photo chuniye.")
+        except Exception as e:
+            self._t12("Gallery nahi khuli: " + str(e)[:60])
+
+    def _img12_result(self, request_code, result_code, data):
+        if request_code != IMG_REQ or result_code != -1 or data is None:
+            return
+        try:
+            path = self._save_picture(data.getData())
+        except Exception as e:
+            self._t12("Photo nahi lagi: " + str(e)[:60])
+            return
+
+        def go(dt):
+            self.pending_image = path
+            self.ask_ai("Is tasveer mein jo bhi likha hai woh bilkul waisa hi likh do, "
+                        "usi zabaan mein. Sirf likha hua text do, aur kuch nahi.")
+        Clock.schedule_once(go, 0.3)
+
+    # ---------------- AI picture (free Pollinations service, no key) ----------------
+    def image_create(self, idea):
+        self._t12("Tasveer ban rahi hai, 20-30 second...", "Tasveer bana rahi hoon.")
+        threading.Thread(target=self._image_worker, args=(idea,), daemon=True).start()
+
+    def _image_worker(self, idea):
+        try:
+            url = ("https://image.pollinations.ai/prompt/%s?width=1024&height=1024&nologo=true"
+                   % urllib.parse.quote(idea))
+            try:
+                import certifi
+                ctx = ssl.create_default_context(cafile=certifi.where())
+            except Exception:
+                ctx = ssl.create_default_context()
+            req = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0 AFFI"})
+            with urllib.request.urlopen(req, timeout=90, context=ctx) as r:
+                data = r.read()
+            if len(data) < 2000:
+                raise Exception("tasveer nahi aayi")
+            uri = self._save_bytes_picture(data, "AFFI_art")
+            self._t12("Tasveer ban gayi - Pictures/AFFI mein.", "Tasveer ban gayi, gallery dekhein.")
+            self._view_image(uri)
+        except Exception as e:
+            self._t12("Tasveer nahi bani: " + str(e)[:60], "Tasveer nahi ban saki.")
+        finally:
+            self._detach12()
+
+    def _save_bytes_picture(self, data, base):
+        ContentValues = autoclass("android.content.ContentValues")
+        MediaColumns = autoclass("android.provider.MediaStore$MediaColumns")
+        Media = autoclass("android.provider.MediaStore$Images$Media")
+        res = PythonActivity.mActivity.getContentResolver()
+        cv = ContentValues()
+        cv.put(MediaColumns.DISPLAY_NAME, "%s_%s.jpg" % (base, time.strftime("%Y%m%d_%H%M%S")))
+        cv.put(MediaColumns.MIME_TYPE, "image/jpeg")
+        cv.put(MediaColumns.RELATIVE_PATH, "Pictures/AFFI")
+        uri = res.insert(Media.EXTERNAL_CONTENT_URI, cv)
+        out = res.openOutputStream(uri)
+        out.write(data)
+        out.close()
+        return uri
+
+    def _view_image(self, uri):
+        def go(dt):
+            try:
+                it = Intent(Intent.ACTION_VIEW)
+                it.setDataAndType(uri, "image/*")
+                it.addFlags(1 | 0x10000000)
+                PythonActivity.mActivity.startActivity(it)
+            except Exception:
+                pass
+        Clock.schedule_once(go, 1.0)
+
+    # ---------------- text card ----------------
+    def text_card(self, words):
+        if not ANDROID:
+            self._t12("Ye sirf phone par chalta hai.")
+            return
+        Bitmap = autoclass("android.graphics.Bitmap")
+        Config = autoclass("android.graphics.Bitmap$Config")
+        Canvas = autoclass("android.graphics.Canvas")
+        Paint = autoclass("android.graphics.Paint")
+        LinearGradient = autoclass("android.graphics.LinearGradient")
+        TileMode = autoclass("android.graphics.Shader$TileMode")
+        Typeface = autoclass("android.graphics.Typeface")
+        CompressFormat = autoclass("android.graphics.Bitmap$CompressFormat")
+        Color_ = autoclass("android.graphics.Color")
+        W = H = 1080
+        bmp = Bitmap.createBitmap(W, H, Config.ARGB_8888)
+        c = Canvas(bmp)
+        styles = [("#0F2027", "#2C5364"), ("#41295A", "#2F0743"), ("#0B486B", "#F56217"),
+                  ("#000000", "#0F9B0F"), ("#8E2DE2", "#4A00E0"), ("#CB356B", "#BD3F32")]
+        a, b = random.choice(styles)
+        bg = Paint()
+        bg.setShader(LinearGradient(0.0, 0.0, float(W), float(H), Color_.parseColor(a),
+                                    Color_.parseColor(b), TileMode.CLAMP))
+        c.drawRect(0.0, 0.0, float(W), float(H), bg)
+        p = Paint(1)                                  # anti-alias
+        p.setColor(-1)
+        p.setTypeface(Typeface.create(Typeface.DEFAULT, 1))
+        size = 84 if len(words) < 60 else (64 if len(words) < 140 else 48)
+        p.setTextSize(float(size))
+        p.setTextAlign(autoclass("android.graphics.Paint$Align").CENTER)
+        lines, cur = [], ""
+        for w in words.split():
+            test = (cur + " " + w).strip()
+            if p.measureText(test) > W - 160 and cur:
+                lines.append(cur)
+                cur = w
+            else:
+                cur = test
+        if cur:
+            lines.append(cur)
+        lines = lines[:12]
+        step = size * 1.35
+        y = H / 2.0 - (len(lines) - 1) * step / 2.0 + size / 3.0
+        for ln in lines:
+            c.drawText(ln, W / 2.0, y, p)
+            y += step
+        small = Paint(1)
+        small.setColor(Color_.parseColor("#CCFFFFFF"))
+        small.setTextSize(30.0)
+        small.setTextAlign(autoclass("android.graphics.Paint$Align").CENTER)
+        c.drawText("AFFI  -  built by Aftab", W / 2.0, H - 60.0, small)
+        ContentValues = autoclass("android.content.ContentValues")
+        MediaColumns = autoclass("android.provider.MediaStore$MediaColumns")
+        Media = autoclass("android.provider.MediaStore$Images$Media")
+        res = PythonActivity.mActivity.getContentResolver()
+        cv = ContentValues()
+        cv.put(MediaColumns.DISPLAY_NAME, "AFFI_card_%s.jpg" % time.strftime("%Y%m%d_%H%M%S"))
+        cv.put(MediaColumns.MIME_TYPE, "image/jpeg")
+        cv.put(MediaColumns.RELATIVE_PATH, "Pictures/AFFI")
+        uri = res.insert(Media.EXTERNAL_CONTENT_URI, cv)
+        out = res.openOutputStream(uri)
+        bmp.compress(CompressFormat.JPEG, 92, out)
+        out.close()
+        bmp.recycle()
+        self._t12("Card ban gaya - Pictures/AFFI mein.", "Card ban gaya.")
+        self._view_image(uri)
+
+    # ---------------- speed test ----------------
+    def speed_test(self):
+        try:
+            try:
+                import certifi
+                ctx = ssl.create_default_context(cafile=certifi.where())
+            except Exception:
+                ctx = ssl.create_default_context()
+            t0 = time.time()
+            req = urllib.request.Request("https://speed.cloudflare.com/__down?bytes=0",
+                                         headers={"User-Agent": "AFFI"})
+            urllib.request.urlopen(req, timeout=10, context=ctx).read()
+            ping = (time.time() - t0) * 1000
+            req = urllib.request.Request("https://speed.cloudflare.com/__down?bytes=25000000",
+                                         headers={"User-Agent": "AFFI"})
+            got = 0
+            t0 = time.time()
+            with urllib.request.urlopen(req, timeout=20, context=ctx) as r:
+                while time.time() - t0 < 10:
+                    chunk = r.read(65536)
+                    if not chunk:
+                        break
+                    got += len(chunk)
+            secs = max(0.1, time.time() - t0)
+            mbps = got * 8 / secs / 1e6
+            verdict = "bohat tez" if mbps > 30 else ("acha" if mbps > 8 else
+                                                     ("theek" if mbps > 2 else "slow"))
+            self._t12("Speed: %.1f Mbps (%s)\nPing: %d ms" % (mbps, verdict, ping),
+                      "Internet speed %.0f MB per second, %s." % (mbps, verdict))
+        except Exception as e:
+            self._t12("Speed test nahi hua: " + str(e)[:60], "Internet ka masla hai.")
+        finally:
+            self._detach12()
+
+    # ---------------- phone info ----------------
+    def phone_info(self):
+        if not ANDROID:
+            self._t12("Ye sirf phone par chalta hai.")
+            return
+        Build = autoclass("android.os.Build")
+        Version = autoclass("android.os.Build$VERSION")
+        StatFs = autoclass("android.os.StatFs")
+        Env = autoclass("android.os.Environment")
+        lines = ["Phone: %s %s" % (Build.MANUFACTURER, Build.MODEL),
+                 "Android: %s (SDK %d)" % (Version.RELEASE, Version.SDK_INT)]
+        try:
+            st = StatFs(Env.getDataDirectory().getPath())
+            free = st.getAvailableBytes() / 1e9
+            total = st.getTotalBytes() / 1e9
+            lines.append("Storage: %.1f GB khaali / %.0f GB" % (free, total))
+        except Exception:
+            pass
+        try:
+            am = PythonActivity.mActivity.getSystemService("activity")
+            mi = autoclass("android.app.ActivityManager$MemoryInfo")()
+            am.getMemoryInfo(mi)
+            lines.append("RAM: %.1f GB khaali / %.1f GB" % (mi.availMem / 1e9, mi.totalMem / 1e9))
+        except Exception:
+            pass
+        try:
+            lines.append("Battery: %s%%" % self.battery_pct)
+        except Exception:
+            pass
+        msg = "\n".join(lines)
+        self._t12(msg, lines[0] + ". " + (lines[2] if len(lines) > 2 else ""))
+
+    # ---------------- converter ----------------
+    def convert(self, q):
+        m = re.match(r"\s*([\d.]+)\s*([a-z]+)\s*(?:to|se|mein|me|in)\s*([a-z]+)", q)
+        if not m:
+            self._t12("Aise likhein: convert 5 km to mile")
+            return
+        val = float(m.group(1))
+        a = UNIT_ALIASES.get(m.group(2), m.group(2))
+        b = UNIT_ALIASES.get(m.group(3), m.group(3))
+        if (a, b) == ("c", "f"):
+            out = val * 9 / 5 + 32
+        elif (a, b) == ("f", "c"):
+            out = (val - 32) * 5 / 9
+        elif (a, b) in CONVERT:
+            out = val * CONVERT[(a, b)]
+        else:
+            self._t12("Ye unit abhi nahi aata: %s se %s" % (a, b))
+            return
+        s = "%s %s = %s %s" % (fmt_num(val), a, fmt_num(round(out, 3)), b)
+        self._t12(s, s)
+
+    # ---------------- age ----------------
+    def age_calc(self, q):
+        nums = [int(x) for x in re.findall(r"\d+", q)]
+        if len(nums) < 3:
+            self._t12("Aise likhein: umar 15-08-1998")
+            return
+        d, mth, y = nums[0], nums[1], nums[2]
+        if y < 100:
+            y += 1900 if y > 30 else 2000
+        born = datetime.date(y, mth, d)
+        today = datetime.date.today()
+        years = today.year - born.year - ((today.month, today.day) < (born.month, born.day))
+        last = born.replace(year=born.year + years)
+        days = (today - last).days
+        try:
+            nxt = born.replace(year=today.year)
+        except ValueError:
+            nxt = datetime.date(today.year, 3, 1)
+        if nxt < today:
+            nxt = nxt.replace(year=today.year + 1)
+        left = (nxt - today).days
+        self._t12("Umar: %d saal %d din\nAgli salgirah: %d din baad" % (years, days, left),
+                  "Aap ki umar %d saal hai. Salgirah %d din baad." % (years, left))
+
+    def _detach12(self):
+        try:
+            from jnius import detach
+            detach()
+        except Exception:
+            pass
