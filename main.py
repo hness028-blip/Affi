@@ -39,7 +39,5 @@ class MyApp(App):
             self.current_lang = "en"
 
         self.label.text = translations[self.current_lang]["welcome"]
-        10-25%. Some users still report getting ads on YouTube despite paying for Premium.
-
-There isn't a single official statement acknowledging a widespread issue, but reports suggest ad-blockers or browser extensions might be conflicting. The most effective solution is often disabling those blockers or using a different browser.
+    
 
