@@ -90,19 +90,25 @@ class AppPart3:
                         background_color=CARD, foreground_color=TEXT,
                         hint_text_color=MUTED, cursor_color=(*CYAN, 1),
                         padding=(dp(12), dp(15)))
-        send = PillButton("Send", size_hint_x=None, width=dp(80))
-        mic = PillButton("Mic", size_hint_x=None, width=dp(66))
+        send = PillButton("Send", size_hint_x=None, width=dp(70))
+        mic = PillButton("Mic", size_hint_x=None, width=dp(58))
+        pic = PillButton("Pic", size_hint_x=None, width=dp(58))
+        pic.bind(on_release=lambda *a: self.pick_picture())
 
         def do_send(*a):
             t = inp.text.strip()
             inp.text = ""
-            if t:
+            if getattr(self, "pending_image", None):
+                # a picture is attached: always ask the AI about it
+                self.ask_ai(t or "Is picture mein kya hai? Mujhe batao.")
+            elif t:
                 self.run_command(t.lower(), original=t)
         inp.bind(on_text_validate=do_send)
         send.bind(on_release=do_send)
         mic.bind(on_release=lambda *a: (setattr(self, "listening_on", True),
                                         self.mic_btn.set_active(True),
                                         self.start_listening()))
+        bar.add_widget(pic)
         bar.add_widget(inp)
         bar.add_widget(mic)
         bar.add_widget(send)
@@ -158,6 +164,95 @@ class AppPart3:
             row.add_widget(Widget())
         self.chat_box.add_widget(row)
         Clock.schedule_once(lambda dt: fit(), 0)
+        Clock.schedule_once(lambda dt: setattr(self.chat_sv, "scroll_y", 0), 0.15)
+
+
+    # ---------- picture in chat ----------
+    PIC_REQUEST = 4242
+
+    def pick_picture(self):
+        if not ANDROID:
+            self.add_bubble("ai", "Picture sirf phone pe chunn sakte hain.")
+            return
+        try:
+            from android import activity
+            if not getattr(self, "_pic_bound", False):
+                activity.bind(on_activity_result=self._on_pic_result)
+                self._pic_bound = True
+            intent = Intent(Intent.ACTION_GET_CONTENT)
+            intent.setType("image/*")
+            intent.addCategory(Intent.CATEGORY_OPENABLE)
+            PythonActivity.mActivity.startActivityForResult(intent, self.PIC_REQUEST)
+        except Exception as e:
+            self.add_bubble("ai", "Gallery nahi khuli: " + str(e)[:80])
+
+    def _on_pic_result(self, request_code, result_code, data):
+        if request_code != self.PIC_REQUEST:
+            return
+        if result_code != -1 or data is None:          # -1 = RESULT_OK
+            return
+        try:
+            path = self._save_picture(data.getData())
+            Clock.schedule_once(lambda dt: self._picture_ready(path))
+        except Exception as e:
+            err = str(e)[:80]
+            Clock.schedule_once(lambda dt: self.add_bubble("ai", "Picture nahi lagi: " + err))
+
+    def _save_picture(self, uri):
+        """Copy the chosen picture into the app as a small JPEG (max 1280 px)."""
+        BitmapFactory = autoclass("android.graphics.BitmapFactory")
+        Options = autoclass("android.graphics.BitmapFactory$Options")
+        Bitmap = autoclass("android.graphics.Bitmap")
+        CompressFormat = autoclass("android.graphics.Bitmap$CompressFormat")
+        FileOutputStream = autoclass("java.io.FileOutputStream")
+        resolver = PythonActivity.mActivity.getContentResolver()
+
+        # 1) read only the size, 2) load it shrunk, so big photos don't crash
+        opts = Options()
+        opts.inJustDecodeBounds = True
+        st = resolver.openInputStream(uri)
+        BitmapFactory.decodeStream(st, None, opts)
+        st.close()
+        sample = 1
+        while max(opts.outWidth, opts.outHeight) // (sample * 2) >= 1280:
+            sample *= 2
+        opts2 = Options()
+        opts2.inSampleSize = sample
+        st = resolver.openInputStream(uri)
+        bmp = BitmapFactory.decodeStream(st, None, opts2)
+        st.close()
+        if bmp is None:
+            raise Exception("ye file picture nahi lag rahi")
+        w, h = bmp.getWidth(), bmp.getHeight()
+        scale = min(1.0, 1280.0 / max(w, h))
+        if scale < 1.0:
+            bmp = Bitmap.createScaledBitmap(bmp, max(1, int(w * scale)),
+                                            max(1, int(h * scale)), True)
+
+        folder = os.path.join(self.user_data_dir, "chat_pics")
+        os.makedirs(folder, exist_ok=True)
+        for old in os.listdir(folder):                 # keep only the newest one
+            try:
+                os.remove(os.path.join(folder, old))
+            except Exception:
+                pass
+        path = os.path.join(folder, "pic_%d.jpg" % int(datetime.datetime.now().timestamp()))
+        out = FileOutputStream(path)
+        bmp.compress(CompressFormat.JPEG, 85, out)
+        out.close()
+        return path
+
+    def _picture_ready(self, path):
+        self.pending_image = path
+        if not getattr(self, "chat_box", None):
+            return
+        from kivy.uix.image import Image
+        row = BoxLayout(size_hint_y=None, height=dp(170))
+        row.add_widget(Widget())
+        row.add_widget(Image(source=path, size_hint=(None, None),
+                             size=(dp(160), dp(160)), fit_mode="contain"))
+        self.chat_box.add_widget(row)
+        self.chat_typing_lbl.text = "Picture lag gayi - sawal likhein ya seedha Send dabayein"
         Clock.schedule_once(lambda dt: setattr(self.chat_sv, "scroll_y", 0), 0.15)
 
 
