@@ -270,6 +270,6 @@ class AppPart5:
         rest = sorted((m for m in found if m not in known), reverse=True)
         models = known + rest
         if models:
-            self._models = models[:5]
+            self._models = models[:6]
             return self._models
         return GEMINI_MODELS           # list could not be loaded: try the defaults
