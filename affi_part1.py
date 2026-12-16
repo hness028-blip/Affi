@@ -105,10 +105,28 @@ class AppPart1:
         core.add_widget(center)
         root.add_widget(core)
 
-        # last heard
-        self.heard_lbl = make_label("> say: open youtube", 13, MUTED,
-                                    halign="center", font=MONO, height=24)
-        root.add_widget(self.heard_lbl)
+        # last heard / AFFI's answer: a box you can scroll to read it all.
+        # Double tap the box to read the answer full screen (with Copy).
+        ans_box = Card(radius=16, size_hint_y=None, height=dp(130),
+                       padding=(dp(10), dp(8)))
+        ans_scroll = ScrollView(do_scroll_x=False, bar_width=dp(4))
+        self.heard_lbl = Label(text="> say: open youtube", font_size=sp(15),
+                               color=TEXT, font_name=MONO, halign="left",
+                               valign="top", size_hint_y=None)
+        self.heard_lbl.bind(
+            width=lambda w, v: setattr(w, "text_size", (v, None)),
+            texture_size=lambda w, v: setattr(w, "height", max(v[1], dp(112))),
+            text=lambda *a: setattr(ans_scroll, "scroll_y", 1))
+        ans_scroll.add_widget(self.heard_lbl)
+        ans_box.add_widget(ans_scroll)
+
+        def ans_tap(w, touch):
+            if w.collide_point(*touch.pos) and touch.is_double_tap:
+                self.show_text("AFFI", self.heard_lbl.text.lstrip("> "), copy=True)
+                return True
+            return False
+        ans_box.bind(on_touch_down=ans_tap)
+        root.add_widget(ans_box)
 
         # type a message (works even without mic)
         typebar = BoxLayout(size_hint_y=None, height=dp(48), spacing=dp(8))
@@ -134,15 +152,15 @@ class AppPart1:
         root.add_widget(quick)
 
         # stat cards
-        grid = GridLayout(cols=3, spacing=dp(10), size_hint_y=None, height=dp(170))
+        # one row only, so the answer box above has room (time is in the ring)
+        grid = GridLayout(cols=3, spacing=dp(10), size_hint_y=None, height=dp(82))
         self.time_card = StatCard("Time")
         self.date_card = StatCard("Today")
         self.health_card = StatCard("Health")
         self.temp_card = StatCard("Temp")
         self.ram_card = StatCard("RAM")
         self.storage_card = StatCard("Storage")
-        for c in (self.time_card, self.date_card, self.health_card,
-                  self.temp_card, self.ram_card, self.storage_card):
+        for c in (self.health_card, self.temp_card, self.ram_card):
             grid.add_widget(c)
         root.add_widget(grid)
 
@@ -311,5 +329,3 @@ class AppPart1:
             self.memories = self.memories[-60:]
             self.save_json("affi_memory.json", self.memories)
         return re.sub(r"\[\[\s*YAAD\s*:.*?\]\]", "", answer, flags=re.I | re.S).strip()
-
-
