@@ -5,10 +5,90 @@
 #   WiFi check : "wifi check"
 #   App check  : "permissions whatsapp"
 #   Phone scan : "security check"
+# Also: mic hears URDU, Urdu-script words become commands,
+# a notification keeps AFFI one tap away, and the mic restarts
+# by itself when you come back to AFFI.
 from affi_base import *  # noqa
 from affi_widgets import *  # noqa
 import json
 import os
+import sys
+
+MIC_LANG = "ur-PK"          # change to "hi-IN" or "en-US" if you want
+
+# ---------- make every speech Intent ask for Urdu ----------
+_SPEECH_ACTIONS = ("android.speech.action.RECOGNIZE_SPEECH",
+                   "android.speech.action.VOICE_SEARCH_HANDS_FREE",
+                   "android.speech.action.WEB_SEARCH")
+
+
+class _IntentProxy(object):
+    def __init__(self, real):
+        self._real = real
+
+    def __getattr__(self, name):
+        return getattr(self._real, name)
+
+    def __call__(self, *args):
+        it = self._real(*args)
+        try:
+            if args and str(args[0]) in _SPEECH_ACTIONS:
+                it.putExtra("android.speech.extra.LANGUAGE", MIC_LANG)
+                it.putExtra("android.speech.extra.LANGUAGE_PREFERENCE", MIC_LANG)
+                it.putExtra("android.speech.extra.ONLY_RETURN_LANGUAGE_PREFERENCE", MIC_LANG)
+        except Exception:
+            pass
+        return it
+
+
+try:
+    if ANDROID and not isinstance(Intent, _IntentProxy):
+        _proxy = _IntentProxy(Intent)
+        for _n, _m in list(sys.modules.items()):
+            if _n.startswith("affi") and _m is not None and \
+                    getattr(_m, "Intent", None) is _proxy._real:
+                _m.Intent = _proxy
+        Intent = _proxy
+except Exception:
+    pass
+
+# ---------- Urdu script words -> words AFFI already knows ----------
+URDU_WORDS = [
+    ("کھول دو", "kholo"), ("کھولیں", "kholo"), ("کھولو", "kholo"), ("کھول", "kholo"),
+    ("چلاؤ", "chalao"), ("چلا دو", "chalao"), ("بند کرو", "band karo"), ("بند", "band"),
+    ("واٹس ایپ", "whatsapp"), ("واٹس اپ", "whatsapp"), ("یوٹیوب", "youtube"),
+    ("یو ٹیوب", "youtube"), ("فیس بک", "facebook"), ("انسٹاگرام", "instagram"),
+    ("ٹک ٹاک", "tiktok"), ("ٹک ٹوک", "tiktok"), ("اسنیپ چیٹ", "snapchat"),
+    ("سنیپ چیٹ", "snapchat"), ("اسنیپ", "snapchat"), ("کروم", "chrome"),
+    ("گوگل", "google"), ("ٹیلی گرام", "telegram"), ("میسنجر", "messenger"),
+    ("کیمرہ", "camera"), ("کیمرا", "camera"), ("گیلری", "gallery"),
+    ("تصویریں", "photos"), ("سیٹنگز", "settings"), ("سیٹنگ", "settings"),
+    ("میسجز", "messages"), ("میسج", "messages"), ("پیغام", "messages"),
+    ("کانٹیکٹس", "contacts"), ("رابطے", "contacts"), ("فون", "phone"),
+    ("ہوم اسکرین", "home"), ("ہوم", "home"), ("کیلکولیٹر", "calculator app"),
+    ("گھڑی", "clock"), ("الارم", "alarms"), ("گانے", "songs"), ("میوزک", "music"),
+    ("ای میل", "email"), ("فائلیں", "files"), ("ٹرمکس", "termux"),
+    ("وائی فائی چیک", "wifi check"), ("سیکیورٹی چیک", "security check"),
+    ("ایپ", "app"), ("کو", "ko"), ("پر", "par"), ("جاؤ", "jao"),
+]
+
+
+def urdu_to_roman_command(text):
+    """Only for short commands: turns known Urdu words into Roman ones.
+    Returns None when the text is not a known command."""
+    t = text.strip()
+    if not any("\u0600" <= ch <= "\u06ff" for ch in t):
+        return None
+    out = " " + t + " "
+    hit = False
+    for ur, ro in URDU_WORDS:
+        if ur in out:
+            out = out.replace(ur, " " + ro + " ")
+            hit = True
+    out = " ".join(out.split())
+    if not hit or any("\u0600" <= ch <= "\u06ff" for ch in out):
+        return None          # still has unknown Urdu words: let the AI handle it
+    return out
 
 
 class AppPart8:
@@ -43,6 +123,10 @@ class AppPart8:
 
     # ---------------- commands ----------------
     def run_command(self, text, original=None):
+        roman = urdu_to_roman_command(text or "")
+        if roman:
+            original = original or text
+            text = roman
         t = (text or "").lower().strip()
         try:
             if self._tools_handle(t):
@@ -217,3 +301,114 @@ class AppPart8:
                             "List screen par hai." % len(heavy))
         else:
             self._tool_show("Koi app teeno ijazat ke saath nahi mili. Phone theek lag raha hai.")
+
+    # ---------------- stay one tap away ----------------
+    def on_start(self):
+        try:
+            super().on_start()
+        except Exception:
+            pass
+        Clock.schedule_once(lambda dt: self.affi_notification(), 3)
+
+    def on_resume(self):
+        try:
+            super().on_resume()
+        except Exception:
+            pass
+        # back in AFFI: start listening again
+        def _again(dt):
+            try:
+                if not getattr(self, "listening_on", False):
+                    self._resume_mic(0)
+            except Exception:
+                pass
+        Clock.schedule_once(_again, 1.0)
+
+    def affi_notification(self):
+        if not ANDROID:
+            return
+        try:
+            from jnius import autoclass as _ac
+            ctx = PythonActivity.mActivity
+            sdk = _ac("android.os.Build$VERSION").SDK_INT
+            if sdk >= 33:
+                try:
+                    from android.permissions import request_permissions
+                    request_permissions(["android.permission.POST_NOTIFICATIONS"])
+                except Exception:
+                    pass
+            nm = ctx.getSystemService("notification")
+            if sdk >= 26:
+                ch = _ac("android.app.NotificationChannel")("affi", "AFFI", 2)
+                nm.createNotificationChannel(ch)
+                b = _ac("android.app.Notification$Builder")(ctx, "affi")
+            else:
+                b = _ac("android.app.Notification$Builder")(ctx)
+            b.setSmallIcon(ctx.getApplicationInfo().icon)
+            b.setContentTitle("AFFI tayyar hai")
+            b.setContentText("Tap karo aur bolo")
+            b.setOngoing(True)
+            it = ctx.getPackageManager().getLaunchIntentForPackage(ctx.getPackageName())
+            it.addFlags(0x20000000 | 0x00020000)   # SINGLE_TOP | REORDER_TO_FRONT
+            pi = _ac("android.app.PendingIntent").getActivity(
+                ctx, 0, it, 0x04000000 | 0x08000000)  # IMMUTABLE | UPDATE_CURRENT
+            b.setContentIntent(pi)
+            nm.notify(7, b.build())
+        except Exception as e:
+            try:
+                self.heard_lbl.text = "> notification error: " + str(e)[:50]
+            except Exception:
+                pass
+# ================= FONT SIZE (chota / bada) =================
+# Say or type: "font chota karo", "font bada karo", "font normal"
+_FONT_FILE = os.path.join(os.environ.get("ANDROID_PRIVATE", "."), "affi_font.txt")
+
+
+def _font_read():
+    try:
+        with open(_FONT_FILE) as f:
+            return float(f.read().strip())
+    except Exception:
+        return 0.85          # a bit smaller than before by default
+
+
+def _font_apply(scale):
+    try:
+        from kivy.metrics import Metrics
+        Metrics.fontscale = scale
+    except Exception:
+        pass
+
+
+_font_apply(_font_read())
+
+_old_tools_handle = AppPart8._tools_handle
+
+
+def _tools_with_font(self, t):
+    small = ("font chota", "font chhota", "chota font", "chhota font", "font small",
+             "فونٹ چھوٹا", "چھوٹا فونٹ")
+    big = ("font bada", "font bara", "bada font", "bara font", "font big",
+           "فونٹ بڑا", "بڑا فونٹ")
+    normal = ("font normal", "font theek", "نارمل فونٹ")
+    scale = _font_read()
+    if any(w in t for w in small):
+        scale = max(0.6, round(scale - 0.1, 2))
+    elif any(w in t for w in big):
+        scale = min(1.4, round(scale + 0.1, 2))
+    elif any(w in t for w in normal):
+        scale = 1.0
+    else:
+        return _old_tools_handle(self, t)
+    try:
+        with open(_FONT_FILE, "w") as f:
+            f.write(str(scale))
+    except Exception:
+        pass
+    _font_apply(scale)
+    self._tool_show("Font size %d%%. Poora asar app dobara kholne par." % int(scale * 100),
+                    "Font badal diya. App band karke dobara kholein.")
+    return True
+
+
+AppPart8._tools_handle = _tools_with_font
