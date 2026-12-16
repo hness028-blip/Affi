@@ -8,7 +8,7 @@ version = 1.3
 requirements = python3,kivy==2.3.0,pyjnius,android,certifi
 orientation = portrait
 fullscreen = 0
-android.permissions = RECORD_AUDIO,INTERNET,QUERY_ALL_PACKAGES,WAKE_LOCK,READ_CONTACTS,CALL_PHONE,SEND_SMS,READ_SMS,KILL_BACKGROUND_PROCESSES,com.android.alarm.permission.SET_ALARM
+android.permissions = RECORD_AUDIO,INTERNET,QUERY_ALL_PACKAGES,WAKE_LOCK,READ_CONTACTS,CALL_PHONE,SEND_SMS,READ_SMS,KILL_BACKGROUND_PROCESSES,com.android.alarm.permission.SET_ALARM,POST_NOTIFICATIONS
 android.api = 33
 android.minapi = 24
 android.ndk_api = 24
