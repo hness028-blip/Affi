@@ -86,11 +86,12 @@ class AppPart2:
         name_row.add_widget(save_name)
         body.add_widget(name_row)
 
-        # key
-        title("Gemini API key", "Saved: " + self.mask(self.get_key()))
-        kb = PillButton("Key badlo / Test karo", size_hint_y=None, height=dp(50))
-        kb.bind(on_release=lambda *a: (sheet.dismiss(), self.open_key_sheet()))
-        body.add_widget(kb)
+        # key (not needed when AFFI runs through the owner's server)
+        if not getattr(self, "server_on", lambda: False)():
+            title("Gemini API key", "Saved: " + self.mask(self.get_key()))
+            kb = PillButton("Key badlo / Test karo", size_hint_y=None, height=dp(50))
+            kb.bind(on_release=lambda *a: (sheet.dismiss(), self.open_key_sheet()))
+            body.add_widget(kb)
 
         # theme
         title("Theme / Design", "Badalne ke baad app band karke dobara kholiye")
@@ -145,7 +146,7 @@ class AppPart2:
         st = PillButton("Self Test (sab check karo)", size_hint_y=None, height=dp(50))
         st.bind(on_release=lambda *a: (sheet.dismiss(), self.self_test()))
         body.add_widget(st)
-        body.add_widget(make_label("AFFI v1.5", 12, MUTED, halign="center", height=30))
+        body.add_widget(make_label("AFFI v1.6", 12, MUTED, halign="center", height=30))
 
         sv.add_widget(body)
         box.add_widget(sv)
