@@ -11,10 +11,11 @@ import kotlin.concurrent.thread
 
 object GeminiClient {
 
+    const val API_KEY = ""
+
     private const val MODEL = "gemini-2.0-flash"
 
     fun ask(
-        apiKey: String,
         userText: String,
         onResult: (String) -> Unit,
         onError: (String) -> Unit
@@ -27,7 +28,7 @@ object GeminiClient {
                 val conn = url.openConnection() as HttpURLConnection
                 conn.requestMethod = "POST"
                 conn.setRequestProperty("Content-Type", "application/json")
-                conn.setRequestProperty("x-goog-api-key", apiKey)
+                conn.setRequestProperty("x-goog-api-key", API_KEY)
                 conn.doOutput = true
                 conn.connectTimeout = 15_000
                 conn.readTimeout = 30_000
