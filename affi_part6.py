@@ -5,6 +5,21 @@ from affi_base import *  # noqa
 from affi_widgets import *  # noqa
 
 
+if ANDROID:
+    class TTSReady(PythonJavaClass):
+        __javainterfaces__ = ["android/speech/tts/TextToSpeech$OnInitListener"]
+        __javacontext__ = "app"
+
+        def __init__(self, app):
+            super().__init__()
+            self.app = app
+
+        @java_method("(I)V")
+        def onInit(self, status):
+            self.app.tts_status = int(status)        # 0 = ready, -1 = failed
+            Clock.schedule_once(lambda dt: self.app.tts_setup_lang())
+
+
 class AppPart6:
 
     # ---------- open an app (with fallbacks) ----------
@@ -125,7 +140,12 @@ class AppPart6:
             add(self.recognizer is not None, "Mic recognizer bana",
                 "lang=%s, mic=%s, busy=%s" % (self.settings.get("lang"),
                                                "on" if self.listening_on else "off", self.busy))
-            add(self.tts is not None, "Bolne wali awaaz (TTS)")
+            vol, mx = self.media_volume()
+            add(self.tts is not None and getattr(self, "tts_status", None) == 0,
+                "Bolne wali awaaz (TTS)", "status=%s, voice=%s" % (
+                    getattr(self, "tts_status", None), getattr(self, "tts_lang", "?")))
+            add(bool(vol), "Media volume", "%s / %s" % (vol, mx))
+            self._speak("Self test chal raha hai. Kya aap meri awaaz sun rahe hain?", 0)
 
             # apps
             try:
@@ -270,23 +290,64 @@ class AppPart6:
             raise Exception("empty stream")
         return full.strip()
 
-    def _speak_add(self, text):
-        self.heard_lbl.text = "> " + text
+    # ---------- voice output (robust) ----------
+    def init_tts(self):
+        self.tts_status = None
+        self.tts_lang = "?"
+        try:
+            self.tts_listener = TTSReady(self)
+            self.tts = TextToSpeech(PythonActivity.mActivity, self.tts_listener)
+        except Exception as e:
+            self.tts = None
+            self.tts_lang = "error: " + str(e)[:40]
+
+    def tts_setup_lang(self):
+        """Pick a voice the phone really has: Hindi/Urdu, else English, else default."""
         if self.tts is None:
             return
+        want = self.settings.get("lang", "en-IN")
+        tries = [("en", "IN"), ("en", "US")] if want.startswith("en") else \
+            [("hi", "IN"), ("ur", "PK"), ("en", "IN"), ("en", "US")]
+        for lang, country in tries:
+            try:
+                r = self.tts.setLanguage(Locale(lang, country))
+                if r >= 0:                      # 0/1/2 = available
+                    self.tts_lang = "%s-%s" % (lang, country)
+                    return
+            except Exception:
+                pass
+        self.tts_lang = "default"
+
+    def media_volume(self):
         try:
+            am = PythonActivity.mActivity.getSystemService("audio")
+            return am.getStreamVolume(3), am.getStreamMaxVolume(3)
+        except Exception:
+            return None, None
+
+    def _speak(self, text, queue_mode):
+        if not ANDROID or self.tts is None or not self.settings.get("speak", True):
+            return
+        try:
+            if getattr(self, "tts_lang", "?") == "?":
+                self.tts_setup_lang()
             m = MOODS[self.mood]
-            if self.settings.get("lang", "en-IN").startswith("en"):
-                self.tts.setLanguage(Locale("en", "IN"))
-            else:
-                self.tts.setLanguage(Locale("hi", "IN"))
             rate = {"Slow": 0.8, "Normal": 1.0, "Fast": 1.25}.get(
                 self.settings.get("speed", "Normal"), 1.0)
             self.tts.setPitch(float(m["pitch"]))
             self.tts.setSpeechRate(float(m["speed"]) * rate)
-            self.tts.speak(text, 1, None, "affi")      # 1 = QUEUE_ADD (after the last one)
-        except Exception:
-            pass
+            r = self.tts.speak(text, queue_mode, None, "affi")
+            vol, mx = self.media_volume()
+            if r != 0:
+                self.mic_state_lbl.text = "Awaaz error (TTS %s)" % r
+            elif vol == 0:
+                self.mic_state_lbl.text = "Media awaaz 0 hai - volume barhaein"
+        except Exception as e:
+            self.mic_state_lbl.text = "Awaaz error: " + str(e)[:40]
+
+    def _speak_add(self, text):
+        self.heard_lbl.text = "> " + text
+        self._speak(text, 1)                       # 1 = QUEUE_ADD (after the last one)
 
     def say(self, text):
         # the chat answer was already spoken sentence by sentence: only show it
@@ -294,7 +355,8 @@ class AppPart6:
             self._spoke_stream = False
             self.heard_lbl.text = "> " + text
             return
-        super().say(text)
+        self.heard_lbl.text = "> " + text
+        self._speak(text, 0)                       # 0 = QUEUE_FLUSH (stop old speech)
 
     def restart_listening(self):
         # wait until AFFI has finished speaking, so the mic does not hear itself
