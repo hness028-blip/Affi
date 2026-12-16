@@ -4,6 +4,20 @@ from affi_base import *  # noqa
 from affi_widgets import *  # noqa
 
 
+
+# Which language AFFI replies in, for each "Sunne ki zabaan" choice.
+# The voice reads the reply, so it must be in that language's own script.
+LANG_REPLY = {
+    "en-IN": "",                                   # default: Roman Urdu (rules above)
+    "ur-PK": "IMPORTANT: Always reply in Urdu, written in Urdu script (اردو), "
+             "not in English letters.",
+    "hi-IN": "IMPORTANT: Always reply in Hindi, written in Devanagari script (हिन्दी).",
+    "fa-IR": "IMPORTANT: Always reply in Persian (Farsi), written in Persian script (فارسی).",
+    "en-US": "IMPORTANT: Always reply in simple English.",
+}
+LANG_NAMES = {"en-IN": "Roman Urdu", "ur-PK": "Urdu", "hi-IN": "Hindi",
+              "fa-IR": "Farsi", "en-US": "English"}
+
 class AppPart2:
     # ---------- settings screen ----------
     def open_settings(self):
@@ -85,8 +99,9 @@ class AppPart2:
 
         # language
         title("Sunne ki zabaan", "Mic aapki baat kis zabaan mein samjhe")
-        choice("lang", ["ur-PK", "hi-IN", "en-IN", "en-US"],
-               ["Urdu", "Hindi", "Eng (India)", "English"])
+        choice("lang", ["en-IN", "ur-PK", "hi-IN", "fa-IR", "en-US"],
+               ["Roman Urdu", "Urdu", "Hindi", "Farsi", "English"],
+               after=lambda v: self.language_changed(v))
 
         # speed
         title("Bolne ki speed")
@@ -130,7 +145,7 @@ class AppPart2:
         st = PillButton("Self Test (sab check karo)", size_hint_y=None, height=dp(50))
         st.bind(on_release=lambda *a: (sheet.dismiss(), self.self_test()))
         body.add_widget(st)
-        body.add_widget(make_label("AFFI v1.3", 12, MUTED, halign="center", height=30))
+        body.add_widget(make_label("AFFI v1.5", 12, MUTED, halign="center", height=30))
 
         sv.add_widget(body)
         box.add_widget(sv)
@@ -267,8 +282,12 @@ class AppPart2:
             kind = "code"
         else:
             kind = "chat"
+        img = getattr(self, "pending_image", None) if source == "main" else None
+        self.pending_image = None
+        if img:
+            kind = "chat"
         if self.chat_open and source == "main":
-            self.add_bubble("user", text)
+            self.add_bubble("user", ("[Picture]  " if img else "") + text)
             self.chat_typing(True)
         self.busy = True
         self.stop_listening()
@@ -276,11 +295,11 @@ class AppPart2:
         self.heard_lbl.text = {"chat": "> soch raha hoon...",
                                "site": "> website ban rahi hai, 1 minute...",
                                "code": "> code likh raha hoon..."}[kind]
-        threading.Thread(target=self._ai_worker, args=(text, kind, key, source),
+        threading.Thread(target=self._ai_worker, args=(text, kind, key, source, img),
                          daemon=True).start()
 
 
-    def _ai_worker(self, text, kind, key, source="main"):
+    def _ai_worker(self, text, kind, key, source="main", img=None):
         actions = []
         try:
             if kind == "code" and source == "coding":
@@ -296,12 +315,21 @@ class AppPart2:
                 system = (BASE_RULES.format(name=name) + MOOD_STYLE.get(self.mood, "")
                           + MEMORY_RULES.format(name=name, facts=facts)
                           + ACTION_RULES.format(name=name, now=now))
+                system += " " + LANG_REPLY.get(self.settings.get("lang", "en-IN"), "")
                 if self.last_sms:
                     system += " Recent SMS he got: " + " | ".join(
                         "%s: %s" % (a, b[:150]) for a, b in self.last_sms[:5])
                 if kind == "code":
                     system += " " + CODE_RULES
                 contents = self.history[-12:] + [{"role": "user", "parts": [{"text": text}]}]
+                if img:
+                    import base64
+                    with open(img, "rb") as f:
+                        data = base64.b64encode(f.read()).decode("ascii")
+                    contents[-1] = {"role": "user", "parts": [
+                        {"inline_data": {"mime_type": "image/jpeg", "data": data}},
+                        {"text": text}]}
+                    text = "[Picture] " + text       # history keeps only the text
             answer = self._call_gemini(key, system, contents,
                                        max_wait=90 if kind == "site" else (60 if kind == "code" else 40),
                                        fast=(kind == "chat"))
