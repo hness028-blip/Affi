@@ -175,7 +175,8 @@ DEFAULT_MOOD = "Assistant"
 
 
 # ---------------- AI (Gemini) ----------------
-GEMINI_MODELS = ["gemini-flash-latest", "gemini-2.5-flash", "gemini-2.0-flash"]
+GEMINI_MODELS = ["gemini-2.5-flash", "gemini-flash-latest", "gemini-2.5-flash-lite",
+                 "gemini-2.0-flash"]
 
 
 GEMINI_URL = "https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent"
