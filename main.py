@@ -13,6 +13,9 @@ import datetime
 import threading
 import urllib.request
 import urllib.error
+import urllib.parse
+import ast
+import operator
 
 from kivy.app import App
 from kivy.uix.boxlayout import BoxLayout
@@ -172,6 +175,50 @@ SITE_RULES = (
     "or inline SVG). Make it look professional. Reply with ONLY the HTML, "
     "starting with <!DOCTYPE html>. No explanation."
 )
+
+ACTION_RULES = (
+    " PHONE CONTROL: You can control {name}'s phone. When he asks you to do something "
+    "on the phone, reply with a short natural confirmation AND add at the very end one "
+    "line per action, exactly like: [[DO: {{\"a\": \"call\", \"to\": \"Ammi\"}}]] . "
+    "Actions (JSON): "
+    "open_app {{a,name}}; call {{a,to}} (to = contact name or number); "
+    "sms {{a,to,text}}; whatsapp {{a,to,text}}; "
+    "alarm {{a,hour,minute,label}} (24 hour clock); timer {{a,seconds,label}} "
+    "(use timer for 'X minute baad yaad dilana'); torch {{a,on}} (true/false); "
+    "volume {{a,level}} (up, down, mute, max, or 0-100); "
+    "settings {{a,page}} (wifi, bluetooth, internet, display, sound, volume, battery, "
+    "location, apps, airplane, data, storage, date, language, security, hotspot, "
+    "notifications, main); read_sms {{a,count}}; search {{a,q}}; youtube {{a,q}}; "
+    "maps {{a,q}}; home {{a}}; calc {{a,expr}}. "
+    "If the message text for sms/whatsapp is missing, ask what to write instead of acting. "
+    "Be honest: you cannot close other apps, cannot read WhatsApp/Instagram messages, "
+    "cannot switch wifi/bluetooth on or off yourself (open their settings instead). "
+    "Current date and time: {now}."
+)
+
+
+SETTINGS_PAGES = {
+    "wifi": "android.settings.panel.action.WIFI",
+    "internet": "android.settings.panel.action.INTERNET_CONNECTIVITY",
+    "volume": "android.settings.panel.action.VOLUME",
+    "bluetooth": "android.settings.BLUETOOTH_SETTINGS",
+    "display": "android.settings.DISPLAY_SETTINGS",
+    "sound": "android.settings.SOUND_SETTINGS",
+    "battery": "android.intent.action.POWER_USAGE_SUMMARY",
+    "location": "android.settings.LOCATION_SOURCE_SETTINGS",
+    "apps": "android.settings.APPLICATION_SETTINGS",
+    "airplane": "android.settings.AIRPLANE_MODE_SETTINGS",
+    "data": "android.settings.DATA_ROAMING_SETTINGS",
+    "storage": "android.settings.INTERNAL_STORAGE_SETTINGS",
+    "date": "android.settings.DATE_SETTINGS",
+    "language": "android.settings.LOCALE_SETTINGS",
+    "security": "android.settings.SECURITY_SETTINGS",
+    "hotspot": "android.settings.WIRELESS_SETTINGS",
+    "notifications": "android.settings.NOTIFICATION_SETTINGS",
+    "main": "android.settings.SETTINGS",
+}
+CODE_LANGS = ["Python", "HTML", "JavaScript", "Java", "Kotlin", "C++", "PHP", "SQL",
+              "Website"]
 
 SITE_WORDS = ("website", "web site", "webpage", "web page", "landing page")
 CODE_WORDS = ("code", "program", "script", "function", "python", "javascript",
@@ -429,77 +476,4 @@ class CoreRing(Widget):
                 Line(points=[x, y - s, x, y + s], width=1)
 
 
-# ---------------- voice listener ----------------
-if ANDROID:
-    class VoiceListener(PythonJavaClass):
-        __javainterfaces__ = ["android/speech/RecognitionListener"]
-        __javacontext__ = "app"
-
-        def __init__(self, app):
-            super().__init__()
-            self.app = app
-
-        @java_method("(Landroid/os/Bundle;)V")
-        def onReadyForSpeech(self, params):
-            Clock.schedule_once(lambda dt: self.app.set_status("LISTENING"))
-
-        @java_method("()V")
-        def onBeginningOfSpeech(self):
-            pass
-
-        @java_method("(F)V")
-        def onRmsChanged(self, rms):
-            self.app.ring.level = max(0.0, min(1.0, (rms + 2) / 12.0))
-
-        @java_method("([B)V")
-        def onBufferReceived(self, buf):
-            pass
-
-        @java_method("()V")
-        def onEndOfSpeech(self):
-            self.app.ring.level = 0.0
-            Clock.schedule_once(lambda dt: self.app.set_status("PROCESSING"))
-
-        @java_method("(I)V")
-        def onError(self, error):
-            self.app.ring.level = 0.0
-            Clock.schedule_once(lambda dt: self.app.restart_listening(), 1)
-
-        @java_method("(Landroid/os/Bundle;)V")
-        def onResults(self, results):
-            text = ""
-            matches = results.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
-            if matches is not None and matches.size() > 0:
-                text = matches.get(0)
-            Clock.schedule_once(lambda dt: self.app.on_heard(text))
-
-        @java_method("(Landroid/os/Bundle;)V")
-        def onPartialResults(self, results):
-            pass
-
-        @java_method("(ILandroid/os/Bundle;)V")
-        def onEvent(self, event_type, params):
-            pass
-
-
-# ---------------- app ----------------
-class AffiApp(App):
-    def build(self):
-        self.title = ASSISTANT_NAME
-        self.recognizer = None
-        self.listener = None
-        self.listening_on = True
-        self.battery_pct = 0
-        self.mood = DEFAULT_MOOD
-        self.tts = None
-        self.sheet = None
-        self.webview = None
-        self.webview_open = False
-        self.busy = False
-        self.history = []
-        self.store = JsonStore(os.path.join(self.user_data_dir, "affi.json"))
-        self.settings = self.load_settings()
-        apply_theme(self.settings["theme"])
-        self.history = self.load_json("affi_chat.json", [])
-        self.memories = self.load_json("affi_memory.json", [])
-        
+# ---------------- voice lis
