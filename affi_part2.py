@@ -300,7 +300,7 @@ class AppPart2:
                     system += " " + CODE_RULES
                 contents = self.history[-12:] + [{"role": "user", "parts": [{"text": text}]}]
             answer = self._call_gemini(key, system, contents,
-                                       max_wait=60 if kind == "site" else 20)
+                                       max_wait=90 if kind == "site" else 40)
             if kind == "chat":
                 answer, actions = self.take_actions(answer)
             if kind != "site" and source != "coding":
@@ -316,50 +316,66 @@ class AppPart2:
             Clock.schedule_once(lambda dt: self._ai_done(kind, text, "", err, source, []))
 
 
-    def _call_gemini(self, key, system, contents, max_wait=20):
+    def _call_gemini(self, key, system, contents, max_wait=40):
         try:
             import certifi
             ctx = ssl.create_default_context(cafile=certifi.where())
         except Exception:
             ctx = ssl.create_default_context()
-        body = json.dumps({
-            "system_instruction": {"parts": [{"text": system}]},
-            "contents": contents,
-        }).encode("utf-8")
+
+        def make_body(model, think_off):
+            body = {"system_instruction": {"parts": [{"text": system}]},
+                    "contents": contents}
+            if think_off:
+                # answer straight away instead of "thinking" first (much faster)
+                if "2.5" in model:
+                    body["generationConfig"] = {"thinkingConfig": {"thinkingBudget": 0}}
+                else:
+                    body["generationConfig"] = {"thinkingConfig": {"thinkingLevel": "low"}}
+            return json.dumps(body).encode("utf-8")
+
         last_err = "unknown error"
         import time
-        deadline = time.time() + max_wait        # chat: 20s, website: 60s
+        deadline = time.time() + max_wait        # chat: 40s, website: 90s
         for attempt in range(2):                 # 2 rounds over all models
             for model in GEMINI_MODELS:
-                left = deadline - time.time()
-                if left < 3:
-                    raise Exception("TIMEOUT " + last_err)
-                Clock.schedule_once(lambda dt, m=model: setattr(
-                    self.heard_lbl, "text", "> soch raha hoon... (%s)" % m))
-                req = urllib.request.Request(
-                    GEMINI_URL.format(model=model), data=body, method="POST",
-                    headers={"Content-Type": "application/json", "x-goog-api-key": key})
-                try:
-                    with urllib.request.urlopen(req, timeout=min(15, left), context=ctx) as r:
-                        data = json.loads(r.read().decode("utf-8"))
-                    parts = data["candidates"][0]["content"]["parts"]
-                    text = "".join(p.get("text", "") for p in parts).strip()
-                    if text:
-                        return text
-                    last_err = "empty answer"
-                except urllib.error.HTTPError as e:
-                    msg = e.read().decode("utf-8", "ignore")[:300]
-                    last_err = "HTTP %d: %s" % (e.code, msg)
-                    if e.code in (400, 401, 403):
-                        raise Exception(last_err)   # bad key: no point retrying
-                    # 404 = model not found, 429 = limit, 500/503 = server busy
-                    continue
-                except (KeyError, IndexError):
-                    last_err = "blocked or empty answer"
-                    continue
-                except Exception as e:          # timeout / no internet / ssl
-                    last_err = "NET " + str(e)[:120]
-                    continue
+                think_off = "2.0" not in model
+                for _try in range(2):            # 2nd try = without the speed setting
+                    left = deadline - time.time()
+                    if left < 3:
+                        raise Exception("TIMEOUT " + last_err)
+                    Clock.schedule_once(lambda dt, m=model: setattr(
+                        self.heard_lbl, "text", "> soch raha hoon... (%s)" % m))
+                    req = urllib.request.Request(
+                        GEMINI_URL.format(model=model), data=make_body(model, think_off),
+                        method="POST",
+                        headers={"Content-Type": "application/json", "x-goog-api-key": key})
+                    try:
+                        with urllib.request.urlopen(req, timeout=min(30, left),
+                                                    context=ctx) as r:
+                            data = json.loads(r.read().decode("utf-8"))
+                        parts = data["candidates"][0]["content"]["parts"]
+                        text = "".join(p.get("text", "") for p in parts
+                                       if not p.get("thought")).strip()
+                        if text:
+                            return text
+                        last_err = "empty answer"
+                        break
+                    except urllib.error.HTTPError as e:
+                        msg = e.read().decode("utf-8", "ignore")[:300]
+                        last_err = "HTTP %d: %s" % (e.code, msg)
+                        if e.code in (401, 403) or "API_KEY" in msg or "API key" in msg:
+                            raise Exception(last_err)   # bad key: no point retrying
+                        if e.code == 400 and think_off:
+                            think_off = False            # speed setting not supported
+                            continue
+                        break   # 404 = model not found, 429 = limit, 5xx = busy
+                    except (KeyError, IndexError):
+                        last_err = "blocked or empty answer"
+                        break
+                    except Exception as e:          # timeout / no internet / ssl
+                        last_err = "NET " + str(e)[:120]
+                        break
             Clock.schedule_once(lambda dt: setattr(self.heard_lbl, "text",
                                                    "> server busy, dobara try..."))
             if time.time() + 2 < deadline:
