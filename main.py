@@ -486,11 +486,11 @@ class AffiApp(App):
         core = FloatLayout()
         self.ring = CoreRing(size_hint=(1, 1), pos_hint={"x": 0, "y": 0})
         core.add_widget(self.ring)
-        center = BoxLayout(orientation="vertical", size_hint=(0.62, 0.5),
+        center = BoxLayout(orientation="vertical", size_hint=(0.6, 0.56),
                            pos_hint={"center_x": 0.5, "center_y": 0.5})
-        center.add_widget(make_label("—  A I   A S S I S T A N T  —", 12, MUTED,
+        center.add_widget(make_label("AI ASSISTANT", 10, MUTED,
                                      halign="center", font=MONO))
-        center.add_widget(make_label(gradient_text("AFFI"), 40, bold=True,
+        center.add_widget(make_label(gradient_text("AFFI"), 30, bold=True,
                                      halign="center", markup=True))
         self.clock_core = make_label("", 16, TEXT, halign="center", font=MONO)
         center.add_widget(self.clock_core)
@@ -789,34 +789,48 @@ class AffiApp(App):
             "contents": contents,
         }).encode("utf-8")
         last_err = "unknown error"
-        for model in GEMINI_MODELS:
-            req = urllib.request.Request(
-                GEMINI_URL.format(model=model), data=body, method="POST",
-                headers={"Content-Type": "application/json", "x-goog-api-key": key})
-            try:
-                with urllib.request.urlopen(req, timeout=120, context=ctx) as r:
-                    data = json.loads(r.read().decode("utf-8"))
-                parts = data["candidates"][0]["content"]["parts"]
-                return "".join(p.get("text", "") for p in parts).strip()
-            except urllib.error.HTTPError as e:
-                msg = e.read().decode("utf-8", "ignore")[:300]
-                last_err = "HTTP %d: %s" % (e.code, msg)
-                if e.code == 404:
-                    continue          # model name not found, try the next one
-                raise Exception(last_err)
+        import time
+        for attempt in range(3):                 # 3 rounds over all models
+            for model in GEMINI_MODELS:
+                req = urllib.request.Request(
+                    GEMINI_URL.format(model=model), data=body, method="POST",
+                    headers={"Content-Type": "application/json", "x-goog-api-key": key})
+                try:
+                    with urllib.request.urlopen(req, timeout=120, context=ctx) as r:
+                        data = json.loads(r.read().decode("utf-8"))
+                    parts = data["candidates"][0]["content"]["parts"]
+                    text = "".join(p.get("text", "") for p in parts).strip()
+                    if text:
+                        return text
+                    last_err = "empty answer"
+                except urllib.error.HTTPError as e:
+                    msg = e.read().decode("utf-8", "ignore")[:300]
+                    last_err = "HTTP %d: %s" % (e.code, msg)
+                    if e.code in (400, 401, 403):
+                        raise Exception(last_err)   # bad key: no point retrying
+                    # 404 = model not found, 429 = limit, 500/503 = server busy
+                    continue
+                except (KeyError, IndexError):
+                    last_err = "blocked or empty answer"
+                    continue
+            Clock.schedule_once(lambda dt: setattr(self.heard_lbl, "text",
+                                                   "> server busy, dobara try..."))
+            time.sleep(3 + attempt * 3)
         raise Exception(last_err)
 
     def _ai_done(self, kind, question, answer, err):
         self.busy = False
         self.set_status("LISTENING" if self.listening_on else "OFF")
         if err:
-            if "429" in err:
+            if "HTTP 503" in err or "HTTP 500" in err:
+                self.say("Google ka server abhi busy hai. Ek do minute baad phir poochiye.")
+            elif "429" in err:
                 self.say("Free limit poori ho gayi. Thodi der baad try kijiye.")
             elif "400" in err or "403" in err or "API key" in err:
                 self.say("Key sahi nahi lag rahi. Key button se dobara check kijiye.")
             else:
                 self.say("Internet ya server ka masla hai. Phir try kijiye.")
-            self.heard_lbl.text = "> error: " + err[:80]
+            self.heard_lbl.text = "> error: " + " ".join(err.split())[:60]
             return
         if kind == "site":
             html = self.extract_html(answer)
