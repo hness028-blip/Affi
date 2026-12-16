@@ -1,12 +1,18 @@
-
-
 # AFFI - AI Assistant (advanced HUD design)
 # Dark navy theme, animated core ring that reacts to your voice,
 # battery ring, radar sweep, stat cards, quick app buttons, big mic button.
+# AI brain: Google Gemini (free key). Chats, writes code, builds websites.
+# The API key is typed inside the app (Key button) and saved only on the phone.
 
 import os
+import re
+import ssl
+import json
 import math
 import datetime
+import threading
+import urllib.request
+import urllib.error
 
 from kivy.app import App
 from kivy.uix.boxlayout import BoxLayout
@@ -16,6 +22,10 @@ from kivy.uix.widget import Widget
 from kivy.uix.label import Label
 from kivy.uix.behaviors import ButtonBehavior
 from kivy.uix.modalview import ModalView
+from kivy.uix.textinput import TextInput
+from kivy.uix.scrollview import ScrollView
+from kivy.core.clipboard import Clipboard
+from kivy.storage.jsonstore import JsonStore
 from kivy.graphics import Color, Line, Ellipse, RoundedRectangle
 from kivy.clock import Clock
 from kivy.core.window import Window
@@ -91,6 +101,41 @@ MOODS = {
     },
 }
 DEFAULT_MOOD = "Assistant"
+
+# ---------------- AI (Gemini) ----------------
+GEMINI_MODELS = ["gemini-flash-latest", "gemini-2.5-flash", "gemini-2.0-flash"]
+GEMINI_URL = "https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent"
+
+BASE_RULES = (
+    "You are AFFI, a voice assistant app on the phone of a user named Aftab in Pakistan. "
+    "He speaks Urdu/Hindi mixed with English. Always reply in Roman Urdu "
+    "(Urdu written in English letters), unless he writes in English. "
+    "Keep spoken replies short: 1 to 3 sentences, no markdown, no emojis, "
+    "because your reply is read aloud. "
+)
+MOOD_STYLE = {
+    "Girlfriend": "Personality: warm, affectionate and playful, like a caring girlfriend. "
+                  "Sweet but respectful, never explicit.",
+    "Partner": "Personality: attentive, honest and dependable, like a trusted partner.",
+    "Assistant": "Personality: capable, direct and easy to talk to.",
+    "Zen": "Personality: calm, present and unhurried. Speak gently.",
+    "Hype": "Personality: energetic, specific and motivating, like a hype coach.",
+}
+CODE_RULES = (
+    "The user wants code. Reply with ONE short Roman Urdu sentence, then the full "
+    "working code inside a single ``` code block. Code comments in English."
+)
+SITE_RULES = (
+    "Build a complete, modern, mobile-friendly website as ONE single HTML file with "
+    "all CSS and JavaScript inside it. No external images (use CSS gradients, emojis "
+    "or inline SVG). Make it look professional. Reply with ONLY the HTML, "
+    "starting with <!DOCTYPE html>. No explanation."
+)
+
+SITE_WORDS = ("website", "web site", "webpage", "web page", "landing page")
+CODE_WORDS = ("code", "program", "script", "function", "python", "javascript",
+              "html", "css", "kotlin", "c++", "sql")
+
 ASSISTANT_NAME = "AFFI"
 
 Window.clearcolor = BG
@@ -107,6 +152,8 @@ if ANDROID:
     BatteryManager = autoclass("android.os.BatteryManager")
     SpeechRecognizer = autoclass("android.speech.SpeechRecognizer")
     TextToSpeech = autoclass("android.speech.tts.TextToSpeech")
+    WebView = autoclass("android.webkit.WebView")
+    LayoutParams = autoclass("android.view.ViewGroup$LayoutParams")
     Locale = autoclass("java.util.Locale")
     RecognizerIntent = autoclass("android.speech.RecognizerIntent")
 else:
@@ -401,13 +448,20 @@ class AffiApp(App):
         self.mood = DEFAULT_MOOD
         self.tts = None
         self.sheet = None
+        self.webview = None
+        self.webview_open = False
+        self.busy = False
+        self.history = []
+        self.store = JsonStore(os.path.join(self.user_data_dir, "affi.json"))
 
         root = BoxLayout(orientation="vertical",
                          padding=(dp(18), dp(14), dp(18), dp(10)), spacing=dp(10))
 
         # top bar
         top = BoxLayout(size_hint_y=None, height=dp(44), spacing=dp(8))
-        top.add_widget(Widget(size_hint_x=None, width=dp(96)))
+        self.key_btn = PillButton("Key", size_hint_x=None, width=dp(96))
+        self.key_btn.bind(on_release=lambda *a: self.open_key_sheet())
+        top.add_widget(self.key_btn)
         top.add_widget(make_label(ASSISTANT_NAME, 22, TEXT, bold=True, halign="center"))
         self.mood_btn = PillButton("Mood", size_hint_x=None, width=dp(96))
         self.mood_btn.bind(on_release=lambda *a: self.open_mood_sheet())
@@ -431,11 +485,11 @@ class AffiApp(App):
         core = FloatLayout()
         self.ring = CoreRing(size_hint=(1, 1), pos_hint={"x": 0, "y": 0})
         core.add_widget(self.ring)
-        center = BoxLayout(orientation="vertical", size_hint=(0.7, 0.42),
+        center = BoxLayout(orientation="vertical", size_hint=(0.62, 0.5),
                            pos_hint={"center_x": 0.5, "center_y": 0.5})
         center.add_widget(make_label("—  A I   A S S I S T A N T  —", 12, MUTED,
                                      halign="center", font=MONO))
-        center.add_widget(make_label(gradient_text("A F F I"), 54, bold=True,
+        center.add_widget(make_label(gradient_text("AFFI"), 40, bold=True,
                                      halign="center", markup=True))
         self.clock_core = make_label("", 16, TEXT, halign="center", font=MONO)
         center.add_widget(self.clock_core)
@@ -450,6 +504,20 @@ class AffiApp(App):
                                     halign="center", font=MONO, height=24)
         root.add_widget(self.heard_lbl)
 
+        # type a message (works even without mic)
+        typebar = BoxLayout(size_hint_y=None, height=dp(48), spacing=dp(8))
+        self.input = TextInput(hint_text="Type: website banao / code likho / koi baat",
+                               multiline=False, font_size=sp(14),
+                               background_color=CARD, foreground_color=TEXT,
+                               hint_text_color=MUTED, cursor_color=(*CYAN, 1),
+                               padding=(dp(12), dp(14)))
+        self.input.bind(on_text_validate=lambda *a: self.send_typed())
+        typebar.add_widget(self.input)
+        send = PillButton("Send", size_hint_x=None, width=dp(80))
+        send.bind(on_release=lambda *a: self.send_typed())
+        typebar.add_widget(send)
+        root.add_widget(typebar)
+
         # quick app buttons
         quick = BoxLayout(size_hint_y=None, height=dp(52), spacing=dp(10))
         for name in ("youtube", "whatsapp", "instagram"):
@@ -459,7 +527,7 @@ class AffiApp(App):
         root.add_widget(quick)
 
         # stat cards
-        grid = GridLayout(cols=3, spacing=dp(10), size_hint_y=None, height=dp(190))
+        grid = GridLayout(cols=3, spacing=dp(10), size_hint_y=None, height=dp(170))
         self.time_card = StatCard("Time")
         self.date_card = StatCard("Today")
         self.health_card = StatCard("Health")
@@ -490,7 +558,13 @@ class AffiApp(App):
         else:
             self.set_status("NOT ON ANDROID")
         Clock.schedule_once(lambda dt: self.set_mood(self.mood, speak=False), 0)
+        Window.bind(on_keyboard=self.on_key)
+        Clock.schedule_once(lambda dt: self.check_key(), 1.5)
         return root
+
+    def check_key(self):
+        if not self.get_key():
+            self.heard_lbl.text = "> upar Key dabaa ke Gemini key daaliye"
 
     # ---------- moods ----------
     def open_mood_sheet(self):
@@ -553,6 +627,240 @@ class AffiApp(App):
             self.tts.speak(text, TextToSpeech.QUEUE_FLUSH, None, "affi")
         except Exception:
             pass
+
+    # ---------- API key ----------
+    def get_key(self):
+        try:
+            return self.store.get("ai")["key"] if self.store.exists("ai") else ""
+        except Exception:
+            return ""
+
+    def open_key_sheet(self):
+        sheet = ModalView(size_hint=(0.92, None), height=dp(300),
+                          background_color=(0, 0, 0, 0.6), background="")
+        box = Card(orientation="vertical", radius=22, fill=(0.05, 0.08, 0.13, 1),
+                   padding=(dp(18), dp(14)), spacing=dp(10))
+        box.add_widget(make_label("Gemini API key", 20, TEXT, bold=True, height=30))
+        box.add_widget(make_label("Key sirf is phone mein save hogi.", 13, MUTED, height=22))
+        key_in = TextInput(text=self.get_key(), multiline=False, password=True,
+                           hint_text="AIza...", font_size=sp(15),
+                           background_color=CARD, foreground_color=TEXT,
+                           cursor_color=(*CYAN, 1), size_hint_y=None, height=dp(48),
+                           padding=(dp(12), dp(14)))
+        box.add_widget(key_in)
+        row = BoxLayout(size_hint_y=None, height=dp(50), spacing=dp(10))
+        paste = PillButton("Paste")
+        paste.bind(on_release=lambda *a: setattr(key_in, "text", (Clipboard.paste() or "").strip()))
+        save = PillButton("Save")
+
+        def do_save(*a):
+            self.store.put("ai", key=key_in.text.strip())
+            sheet.dismiss()
+            self.say("Key save ho gayi. Ab mujh se kuch bhi poochiye.")
+        save.bind(on_release=do_save)
+        row.add_widget(paste)
+        row.add_widget(save)
+        box.add_widget(row)
+        box.add_widget(Widget())
+        sheet.add_widget(box)
+        sheet.open()
+
+    # ---------- AI ----------
+    def send_typed(self):
+        text = self.input.text.strip()
+        self.input.text = ""
+        if text:
+            self.heard_lbl.text = "> " + text
+            self.run_command(text.lower(), original=text)
+
+    def ask_ai(self, text):
+        key = self.get_key()
+        if not key:
+            self.say("Pehle upar Key button dabaa ke Gemini ki key daaliye.")
+            return
+        if self.busy:
+            self.say("Ek second, pichla kaam chal raha hai.")
+            return
+        low = text.lower()
+        if any(w in low for w in SITE_WORDS):
+            kind = "site"
+        elif any(w in low for w in CODE_WORDS):
+            kind = "code"
+        else:
+            kind = "chat"
+        self.busy = True
+        self.set_status("THINKING")
+        self.heard_lbl.text = {"chat": "> soch raha hoon...",
+                               "site": "> website ban rahi hai, 1 minute...",
+                               "code": "> code likh raha hoon..."}[kind]
+        threading.Thread(target=self._ai_worker, args=(text, kind, key), daemon=True).start()
+
+    def _ai_worker(self, text, kind, key):
+        try:
+            if kind == "site":
+                system = SITE_RULES
+                contents = [{"role": "user", "parts": [{"text": text}]}]
+            else:
+                system = BASE_RULES + MOOD_STYLE.get(self.mood, "")
+                if kind == "code":
+                    system += " " + CODE_RULES
+                contents = self.history[-12:] + [{"role": "user", "parts": [{"text": text}]}]
+            answer = self._call_gemini(key, system, contents)
+            if kind != "site":
+                self.history.append({"role": "user", "parts": [{"text": text}]})
+                self.history.append({"role": "model", "parts": [{"text": answer}]})
+                self.history = self.history[-12:]
+            Clock.schedule_once(lambda dt: self._ai_done(kind, text, answer, None))
+        except Exception as e:
+            err = str(e)
+            Clock.schedule_once(lambda dt: self._ai_done(kind, text, "", err))
+
+    def _call_gemini(self, key, system, contents):
+        try:
+            import certifi
+            ctx = ssl.create_default_context(cafile=certifi.where())
+        except Exception:
+            ctx = ssl.create_default_context()
+        body = json.dumps({
+            "system_instruction": {"parts": [{"text": system}]},
+            "contents": contents,
+        }).encode("utf-8")
+        last_err = "unknown error"
+        for model in GEMINI_MODELS:
+            req = urllib.request.Request(
+                GEMINI_URL.format(model=model), data=body, method="POST",
+                headers={"Content-Type": "application/json", "x-goog-api-key": key})
+            try:
+                with urllib.request.urlopen(req, timeout=120, context=ctx) as r:
+                    data = json.loads(r.read().decode("utf-8"))
+                parts = data["candidates"][0]["content"]["parts"]
+                return "".join(p.get("text", "") for p in parts).strip()
+            except urllib.error.HTTPError as e:
+                msg = e.read().decode("utf-8", "ignore")[:300]
+                last_err = "HTTP %d: %s" % (e.code, msg)
+                if e.code == 404:
+                    continue          # model name not found, try the next one
+                raise Exception(last_err)
+        raise Exception(last_err)
+
+    def _ai_done(self, kind, question, answer, err):
+        self.busy = False
+        self.set_status("LISTENING" if self.listening_on else "OFF")
+        if err:
+            if "429" in err:
+                self.say("Free limit poori ho gayi. Thodi der baad try kijiye.")
+            elif "400" in err or "403" in err or "API key" in err:
+                self.say("Key sahi nahi lag rahi. Key button se dobara check kijiye.")
+            else:
+                self.say("Internet ya server ka masla hai. Phir try kijiye.")
+            self.heard_lbl.text = "> error: " + err[:80]
+            return
+        if kind == "site":
+            html = self.extract_html(answer)
+            path = self.save_site(html)
+            self.show_html(html)
+            self.say("Website tayyar hai. Band karne ke liye back dabaiye."
+                     + (" Download, AFFI folder mein bhi save ho gayi." if path else ""))
+        elif kind == "code":
+            code = self.extract_code(answer)
+            intro = answer.split("```")[0].strip() or "Code tayyar hai."
+            self.say(intro[:200])
+            self.show_text("Code", code, copy=True)
+        else:
+            self.say(answer)
+
+    # ---------- helpers for code / websites ----------
+    def extract_code(self, answer):
+        m = re.search(r"```[a-zA-Z0-9+#-]*\n(.*?)```", answer, re.S)
+        return m.group(1).strip() if m else answer
+
+    def extract_html(self, answer):
+        m = re.search(r"```(?:html)?\n(.*?)```", answer, re.S)
+        html = m.group(1) if m else answer
+        i = html.lower().find("<!doctype")
+        return html[i:] if i >= 0 else html
+
+    def save_site(self, html):
+        name = "affi_site_" + datetime.datetime.now().strftime("%Y%m%d_%H%M%S") + ".html"
+        if not ANDROID:
+            return None
+        try:
+            ContentValues = autoclass("android.content.ContentValues")
+            MediaColumns = autoclass("android.provider.MediaStore$MediaColumns")
+            Downloads = autoclass("android.provider.MediaStore$Downloads")
+            resolver = PythonActivity.mActivity.getContentResolver()
+            cv = ContentValues()
+            cv.put(MediaColumns.DISPLAY_NAME, name)
+            cv.put(MediaColumns.MIME_TYPE, "text/html")
+            cv.put(MediaColumns.RELATIVE_PATH, "Download/AFFI")
+            uri = resolver.insert(Downloads.EXTERNAL_CONTENT_URI, cv)
+            out = resolver.openOutputStream(uri)
+            out.write(html.encode("utf-8"))
+            out.close()
+            return "Download/AFFI/" + name
+        except Exception:
+            try:
+                with open(os.path.join(self.user_data_dir, name), "w", encoding="utf-8") as f:
+                    f.write(html)
+            except Exception:
+                pass
+            return None
+
+    @run_on_ui_thread
+    def show_html(self, html):
+        if not ANDROID:
+            return
+        activity = PythonActivity.mActivity
+        if self.webview is None:
+            self.webview = WebView(activity)
+            self.webview.getSettings().setJavaScriptEnabled(True)
+            activity.addContentView(self.webview, LayoutParams(-1, -1))
+        self.webview.setVisibility(0)
+        self.webview_open = True
+        self.webview.loadDataWithBaseURL(None, html, "text/html", "utf-8", None)
+
+    @run_on_ui_thread
+    def hide_html(self):
+        if self.webview is not None:
+            self.webview.setVisibility(8)
+            self.webview.loadUrl("about:blank")
+        self.webview_open = False
+
+    def show_text(self, title, text, copy=False):
+        sheet = ModalView(size_hint=(0.95, 0.85), background_color=(0, 0, 0, 0.7),
+                          background="")
+        box = Card(orientation="vertical", radius=22, fill=(0.03, 0.05, 0.09, 1),
+                   padding=(dp(14), dp(12)), spacing=dp(8))
+        box.add_widget(make_label(title, 20, TEXT, bold=True, height=30))
+        sv = ScrollView()
+        ti = TextInput(text=text, readonly=True, font_name=MONO, font_size=sp(12),
+                       background_color=(0.02, 0.03, 0.06, 1),
+                       foreground_color=(0.6, 1, 0.7, 1), size_hint_y=None)
+        ti.bind(minimum_height=ti.setter("height"))
+        sv.add_widget(ti)
+        box.add_widget(sv)
+        row = BoxLayout(size_hint_y=None, height=dp(50), spacing=dp(10))
+        if copy:
+            cp = PillButton("Copy")
+
+            def do_copy(*a):
+                Clipboard.copy(text)
+                self.heard_lbl.text = "> code copy ho gaya"
+            cp.bind(on_release=do_copy)
+            row.add_widget(cp)
+        close = PillButton("Close")
+        close.bind(on_release=lambda *a: sheet.dismiss())
+        row.add_widget(close)
+        box.add_widget(row)
+        sheet.add_widget(box)
+        sheet.open()
+
+    def on_key(self, window, key, *args):
+        # Android back button closes the website view
+        if key == 27 and self.webview_open:
+            self.hide_html()
+            return True
+        return False
 
     # ---------- updates ----------
     def update_clock(self, dt):
@@ -618,7 +926,8 @@ class AffiApp(App):
             total = s.f_blocks * s.f_frsize / 1e9
             free = s.f_bavail * s.f_frsize / 1e9
             self.storage_card.value.text = f"{free:.0f}G"
-            self.storage_card.sub.text = f"free of {total:.0f} GB"
+            self.storage_card.title.text = "Free"
+            self.storage_card.sub.text = f"of {total:.0f} GB"
         except Exception:
             self.storage_card.value.text = "--"
 
@@ -681,26 +990,28 @@ class AffiApp(App):
             delay = 3.0  # let the voice reply finish before listening again
         Clock.schedule_once(lambda dt: self.restart_listening(), delay)
 
-    def run_command(self, text):
+    def run_command(self, text, original=None):
+        original = original or text
         # switch mood by voice: "girlfriend mode", "hype mode", ...
         for name in MOODS:
             if name.lower() in text and ("mode" in text or "mood" in text):
                 self.set_mood(name)
                 return
-        if "time" in text or "tym" in text or "waqt" in text:
+        short = len(text.split()) <= 4 and not any(w in text for w in SITE_WORDS + CODE_WORDS)
+        if short and ("time" in text or "tym" in text or "waqt" in text):
             self.reply("time", time=datetime.datetime.now().strftime("%I:%M %p"))
             return
-        if "battery" in text:
+        if short and "battery" in text:
             self.reply("battery", batt=self.battery_pct)
             return
-        if "hello" in text or "hi " in text + " " or "salam" in text:
-            self.reply("hello")
-            return
-        for name, package in APPS.items():
-            if name in text:
-                self.open_app(name, package)
-                return
-        self.reply("unknown")
+        is_ai_task = any(w in text for w in SITE_WORDS + CODE_WORDS)
+        if not is_ai_task and len(text.split()) <= 4:
+            for name, package in APPS.items():
+                if name in text:
+                    self.open_app(name, package)
+                    return
+        # everything else goes to the AI brain
+        self.ask_ai(original)
 
     def open_app(self, name, package):
         if not ANDROID:
