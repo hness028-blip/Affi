@@ -176,8 +176,10 @@ DEFAULT_MOOD = "Assistant"
 
 # ---------------- AI (Gemini) ----------------
 # newest first; the app also asks Google which models this key can use
-GEMINI_MODELS = ["gemini-3.8-flash", "gemini-3.6-flash", "gemini-flash-latest",
-                 "gemini-3.5-flash-lite", "gemini-3.1-flash-lite", "gemini-2.5-flash"]
+# fast "lite" models first for chat; code/websites use the bigger ones first
+GEMINI_MODELS = ["gemini-3.5-flash-lite", "gemini-flash-lite-latest", "gemini-3.1-flash-lite",
+                 "gemini-3.8-flash", "gemini-3.6-flash", "gemini-flash-latest",
+                 "gemini-2.5-flash-lite", "gemini-2.5-flash"]
 
 
 GEMINI_URL = "https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent"
