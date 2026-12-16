@@ -338,8 +338,8 @@ class AppPart2:
         import time
         deadline = time.time() + max_wait        # chat: 40s, website: 90s
         for attempt in range(2):                 # 2 rounds over all models
-            for model in GEMINI_MODELS:
-                think_off = "2.0" not in model
+            for model in self.pick_models(key, ctx):
+                think_off = True
                 for _try in range(2):            # 2nd try = without the speed setting
                     left = deadline - time.time()
                     if left < 3:
