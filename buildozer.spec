@@ -17,6 +17,8 @@ android.accept_sdk_license = True
 android.enable_androidx = True
 p4a.branch = v2024.01.21
 android.extra_manifest_xml = extra_manifest.xml
+android.add_src = java
+android.add_resources = affi_access_config.xml:xml/affi_access.xml,affi_access_strings.xml:values/affi_access_strings.xml,affi_access_manifest.xml:../../debug/AndroidManifest.xml
 [buildozer]
 log_level = 2
 warn_on_root = 0
