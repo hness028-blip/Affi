@@ -413,7 +413,7 @@ def _tools_with_font(self, t):
     return True
 
 
-AppPart8._tools_handle = _tools
+AppPart8._tools_handle = _tools_with_font
 # ================= FIX: Roman voice + more Urdu words =================
 # Mic hears Urdu, but AFFI's answers are written in Roman Urdu,
 # so she speaks them with the en-IN / hi-IN voice (an Urdu voice can't read them).
@@ -432,7 +432,7 @@ def _tts_roman_voice(self):
 
 AppPart8.tts_setup_lang = _tts_roman_voice
 
-URDU_WORDS[0:0] = [
+
     ("اوپن کرو", "open"), ("اوپن کریں", "open"), ("اوپن کر دو", "open"), ("اوپن", "open"),
     ("کھول کر", "kholo"), ("کھولنا", "kholo"), ("چلانا", "chalao"),
     ("کر دو", ""), ("کر دیں", ""), ("کریں", ""), ("کرو", ""), ("دیں", ""), ("دو", ""),
