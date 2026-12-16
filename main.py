@@ -1,23 +1,22 @@
-from kivy.app import App
-from kivy.uix.button import Button
-
-class MyApp(App):
-    def build(self):
-        return Button(text="Hello")
-from kivy.app import App
 from kivy.uix.button import Button
 
 translations = {
     'en': 'Hello',
-    'hi': 'namaste'
+    'hi': 'Namaste'
 }
 
 class MyApp(App):
-    lang = 'en'  # Toggle between 'en' and 'hi'
-
+    lang = 'en'
+    
     def build(self):
-        return Button(text=translations.get(self.lang, 'Hello'))
+        self.btn = Button(text=translations[self.lang])
+        self.btn.bind(on_press=self.toggle_lang)
+        return self.btn
+        
+    def toggle_lang(self, instance):
+        self.lang = 'hi' if self.lang == 'en' else 'en'
+        self.btn.text = translations[self.lang]
 
-MyApp().run()
-
-MyApp().run()
+if __name__ == '__main__':
+    MyApp().run()
+    
