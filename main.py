@@ -1,22 +1,42 @@
-from kivy.app import app
-from kivy.uxi Button import Button
+from kivy.app import App
+from kivy.uix.boxlayout import BoxLayout
+from kivy.uix.button import Button
+from kivy.uix.label import Label
+
 translations = {
-    'en': 'Hello',
-    'hi': 'Namaste'
+    "en": {
+        "welcome": "Welcome to Affi",
+        "btn": "Switch to Hindi"
+    },
+    "hi": {
+        "welcome": "Affi mein Khush Amdeed",
+        "btn": "English mein Badlein"
+    }
 }
 
 class MyApp(App):
-    lang = 'en'
-    
     def build(self):
-        self.btn = Button(text=translations[self.lang])
-        self.btn.bind(on_press=self.toggle_lang)
-        return self.btn
+        self.current_lang = "en"
+        self.layout = BoxLayout(orientation='vertical')
         
-    def toggle_lang(self, instance):
-        self.lang = 'hi' if self.lang == 'en' else 'en'
-        self.btn.text = translations[self.lang]
+        self.label = Label(text=translations[self.current_lang]["welcome"])
+        self.btn = Button(text=translations[self.current_lang]["btn"])
+        self.btn.bind(on_release=self.toggle_lang)
+        
+        self.layout.add_widget(self.label)
+        self.layout.add_widget(self.btn)
+        return self.layout
 
-if __name__ == '__main__':
+    def toggle_lang(self, instance):
+        if self.current_lang == "en":
+            self.current_lang = "hi"
+        else:
+            self.current_lang = "en"
+            
+        self.label.text = translations[self.current_lang]["welcome"]
+        self.btn.text = translations[self.current_lang]["btn"]
+
+if __name__ == "__main__":
     MyApp().run()
+    
     
