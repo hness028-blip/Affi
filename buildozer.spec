@@ -16,7 +16,7 @@ android.archs = arm64-v8a
 android.accept_sdk_license = True
 android.enable_androidx = True
 p4a.branch = v2024.01.21
-android.extra_manifest_xml = <queries><intent><action android:name="android.intent.action.TTS_SERVICE"/></intent><intent><action android:name="android.intent.action.MAIN"/></intent></queries>
+android.extra_manifest_xml = extra_manifest.xml
 [buildozer]
 log_level = 2
 warn_on_root = 0
