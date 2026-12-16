@@ -68,13 +68,24 @@ function draw(){
   document.getElementById("defLim").value = c.default_limit || "50";
   document.getElementById("usersTitle").textContent = "Users (" + data.users.length + ")";
   const def = parseInt(c.default_limit||"50");
-  document.getElementById("users").innerHTML = data.users.map(u => {
+  let h = "";
+  for (const u of data.users) {
     const lim = (u.lim===null||u.lim===undefined) ? def : u.lim;
     const d = esc(u.device);
-    return '<div class="card"><div class="big">'+esc(u.name||"(naam nahi)") '<span class="tag '+esc(u.status)+'">'+({ok:"chal raha",blocked:"BLOCK",pending:"approval baqi"}[u.status]||esc(u.status))+'</span></div>' '<div class="muted">'+esc(u.phone)+' - Android '+esc(u.android)+' - AFFI '+esc(u.version)+'</div>' '<div class="muted">Aaj: '+u.today+' / '+lim+' sawal - Kul: '+u.total+'</div>' '<div class="muted">Aakhri baar: '+when(u.last)+' - Pehli baar: '+when(u.first)+'</div>' '<div class="muted">ID: '+d.slice(0,12)+'...</div>' (u.status==="blocked" || u.status==="pending"
-        ? '<button class="green" onclick="setStatus(\''+d+'\',\'ok\')">'+(u.status==="pending"?"Approve":"Unblock")+'</button>'
-        : '<button class="red" onclick="setStatus(\''+d+'\',\'blocked\')">Block</button>') '<div class="row" style="margin-top:6px"><input id="lim_'+d+'" type="number" min="0" placeholder="limit (khaali = '+def+')" value="'+((u.lim===null||u.lim===undefined)?"":u.lim)+'">' '<button class="gray" onclick="setLim(\''+d+'\')">Limit save</button></div>' '<button class="gray" onclick="delUser(\''+d+'\')">Delete</button></div>';
-  }).join("") || '<div class="muted">Abhi koi user nahi.</div>';
+    const tag = {ok:"chal raha",blocked:"BLOCK",pending:"approval baqi"}[u.status] || esc(u.status);
+    h += '<div class="card"><div class="big">' + esc(u.name||"(naam nahi)");
+    h += '<span class="tag ' + esc(u.status) + '">' + tag + '</span></div>';
+    h += '<div class="muted">' + esc(u.phone) + ' - Android ' + esc(u.android) + ' - AFFI ' + esc(u.version) + '</div>';
+    h += '<div class="muted">Aaj: ' + u.today + ' / ' + lim + ' sawal - Kul: ' + u.total + '</div>';
+    h += '<div class="muted">Aakhri baar: ' + when(u.last) + '</div>';
+    if (u.status==="ok") h += '<button class="red" onclick="setStatus(&quot;' + d + '&quot;,&quot;blocked&quot;)">Block</button>';
+    else h += '<button class="green" onclick="setStatus(&quot;' + d + '&quot;,&quot;ok&quot;)">' + (u.status==="pending" ? "Approve" : "Unblock") + '</button>';
+    const lv = (u.lim===null||u.lim===undefined) ? "" : u.lim;
+    h += '<div class="row"><input id="lim_' + d + '" type="number" min="0" placeholder="limit (khaali = ' + def + ')" value="' + lv + '">';
+    h += '<button class="gray" onclick="setLim(&quot;' + d + '&quot;)">Limit save</button></div>';
+    h += '<button class="gray" onclick="delUser(&quot;' + d + '&quot;)">Delete</button></div>';
+  }
+  document.getElementById("users").innerHTML = h || '<div class="muted">Abhi koi user nahi.</div>';
 }
 function toggleOff(){ const off = data.config.off!=="1";
   if (off && !confirm("Sab users ke liye AFFI band karein?")) return; call("config",{off}); }
