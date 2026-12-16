@@ -17,7 +17,7 @@ if ANDROID:
         @java_method("(I)V")
         def onInit(self, status):
             self.app.tts_status = int(status)        # 0 = ready, -1 = failed
-            Clock.schedule_once(lambda dt: self.app.tts_setup_lang())
+            Clock.schedule_once(lambda dt: self.app.tts_ready())
 
 
 class AppPart6:
@@ -301,13 +301,43 @@ class AppPart6:
             self.tts = None
             self.tts_lang = "error: " + str(e)[:40]
 
+    def tts_ready(self):
+        """TTS engine is ready: send its sound to the media (speaker) channel."""
+        try:
+            Builder = autoclass("android.media.AudioAttributes$Builder")
+            attrs = Builder().setUsage(1).setContentType(1).build()  # MEDIA, SPEECH
+            self.tts.setAudioAttributes(attrs)
+        except Exception:
+            pass
+        self.tts_setup_lang()
+
+    def language_changed(self, lang):
+        """New language picked in Settings: new voice, and mic listens in it."""
+        self.tts_lang = "?"
+        self.tts_setup_lang()
+        self.stop_listening()
+        Clock.schedule_once(lambda dt: self.restart_listening(), 0.6)
+        try:
+            from affi_part2 import LANG_NAMES
+            name = LANG_NAMES.get(lang, lang)
+        except Exception:
+            name = lang
+        self.heard_lbl.text = "> zabaan: %s (awaaz: %s)" % (name, self.tts_lang)
+        if self.tts_lang == "default":
+            self.mic_state_lbl.text = "Is zabaan ki awaaz phone mein nahi - TTS settings se download karein"
+
     def tts_setup_lang(self):
-        """Pick a voice the phone really has: Hindi/Urdu, else English, else default."""
+        """Pick a voice the phone really has for the chosen language."""
         if self.tts is None:
             return
         want = self.settings.get("lang", "en-IN")
-        tries = [("en", "IN"), ("en", "US")] if want.startswith("en") else \
-            [("hi", "IN"), ("ur", "PK"), ("en", "IN"), ("en", "US")]
+        tries = {
+            "en-IN": [("en", "IN"), ("en", "US")],
+            "en-US": [("en", "US"), ("en", "IN")],
+            "ur-PK": [("ur", "PK"), ("ur", "IN"), ("hi", "IN")],
+            "hi-IN": [("hi", "IN"), ("en", "IN")],
+            "fa-IR": [("fa", "IR"), ("fa", "")],
+        }.get(want, [("en", "IN"), ("en", "US")])
         for lang, country in tries:
             try:
                 r = self.tts.setLanguage(Locale(lang, country))
@@ -331,6 +361,13 @@ class AppPart6:
         try:
             if getattr(self, "tts_lang", "?") == "?":
                 self.tts_setup_lang()
+            # stop the mic while AFFI speaks, so it does not swallow her voice;
+            # _resume_mic() turns it on again after she finishes
+            if self.recognizer is not None and self.listening_on:
+                self.stop_listening()
+                if not getattr(self, "_resume_pending", False):
+                    self._resume_pending = True
+                    Clock.schedule_once(lambda dt: self._resume_mic(0), 0.8)
             m = MOODS[self.mood]
             rate = {"Slow": 0.8, "Normal": 1.0, "Fast": 1.25}.get(
                 self.settings.get("speed", "Normal"), 1.0)
@@ -344,6 +381,20 @@ class AppPart6:
                 self.mic_state_lbl.text = "Media awaaz 0 hai - volume barhaein"
         except Exception as e:
             self.mic_state_lbl.text = "Awaaz error: " + str(e)[:40]
+
+    def _resume_mic(self, tries):
+        """Turn the mic back on once AFFI has finished speaking."""
+        speaking = False
+        try:
+            speaking = bool(self.tts.isSpeaking())
+        except Exception:
+            pass
+        if (speaking or self.busy) and tries < 120:          # wait up to ~60 s
+            Clock.schedule_once(lambda dt: self._resume_mic(tries + 1), 0.5)
+            return
+        self._resume_pending = False
+        if self.listening_on and not self.busy:
+            self.start_listening()
 
     def _speak_add(self, text):
         self.heard_lbl.text = "> " + text
