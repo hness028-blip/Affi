@@ -10,7 +10,6 @@ try:
     from affi_part6 import AppPart6
     from affi_part7 import AppPart7
     from affi_part8 import AppPart8
-
     from affi_server import AppServer
 except Exception:
     import traceback as _tb
@@ -23,13 +22,13 @@ except Exception:
             return TextInput(text="AFFI ki koi file missing ya adhoori hai.\n"
                                   "Is screen ka screenshot bhejein.\n\n" + _ERR,
                              readonly=True, font_size=28,
-                             background_color=(0, 0, 0, 1), foreground_color=(1, 1, 1, 1))
-
+                             background_color=(0, 0, 0, 1),
+                             foreground_color=(1, 1, 1, 1))
     AffiApp().run()
     raise SystemExit
 
 
-classclass AffiApp(AppPart8, AppServer, AppPart7, AppPart6, AppPart1, AppPart2, AppPart3, AppPart4, AppPart5, App):
+class AffiApp(AppServer, AppPart8, AppPart7, AppPart6, AppPart1, AppPart2, AppPart3, AppPart4, AppPart5, App):
     pass
 
 
@@ -50,7 +49,6 @@ class ShowErrors(ExceptionHandler):
 
 
 ExceptionManager.add_handler(ShowErrors())
-
 
 if __name__ == "__main__":
     try:
