@@ -1,5 +1,5 @@
-from kivy.uix.button import Button
-
+from kivy.app import app
+from kivy.uxi Button import Button
 translations = {
     'en': 'Hello',
     'hi': 'Namaste'
