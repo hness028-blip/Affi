@@ -245,4 +245,31 @@ class AppPart5:
     def on_resume(self):
         self.restart_listening()
 
-
+    def pick_models(self, key, ctx):
+        """Ask Google once which text models this key may use; newest flash first."""
+        if getattr(self, "_models", None):
+            return self._models
+        found = []
+        try:
+            req = urllib.request.Request(
+                "https://generativelanguage.googleapis.com/v1beta/models?pageSize=200",
+                headers={"x-goog-api-key": key})
+            with urllib.request.urlopen(req, timeout=10, context=ctx) as r:
+                data = json.loads(r.read().decode("utf-8"))
+            skip = ("tts", "image", "live", "audio", "embed", "transcribe", "robot",
+                    "banana", "omni", "computer", "research", "antigravity", "lyria")
+            for m in data.get("models", []):
+                name = m.get("name", "").replace("models/", "")
+                methods = m.get("supportedGenerationMethods", [])
+                if ("generateContent" in methods and "flash" in name
+                        and not any(w in name for w in skip)):
+                    found.append(name)
+        except Exception:
+            found = []
+        known = [m for m in GEMINI_MODELS if m in found]
+        rest = sorted((m for m in found if m not in known), reverse=True)
+        models = known + rest
+        if models:
+            self._models = models[:5]
+            return self._models
+        return GEMINI_MODELS           # list could not be loaded: try the defaults
