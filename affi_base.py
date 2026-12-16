@@ -245,7 +245,8 @@ ACTION_RULES = (
     "notifications, main); read_sms {{a,count}}; search {{a,q}}; youtube {{a,q}}; "
     "maps {{a,q}}; home {{a}}; calc {{a,expr}}. "
     "If the message text for sms/whatsapp is missing, ask what to write instead of acting. "
-    "Be honest: you cannot close other apps, cannot read WhatsApp/Instagram messages, "
+    "close_app {{a,name}} closes an app (sends it away and stops it). "
+    "Be honest: you cannot read WhatsApp/Instagram messages, "
     "cannot switch wifi/bluetooth on or off yourself (open their settings instead). "
     "Current date and time: {now}."
 )
