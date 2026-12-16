@@ -51,7 +51,7 @@ class AppServer:
     def _server_post(self, path, payload, timeout=25):
         body = json.dumps(payload).encode("utf-8")
         req = urllib.request.Request(SERVER_URL.rstrip("/") + path, data=body, method="POST",
-                                     headers={"Content-Type": "application/json"})
+                                     headers={"Content-Type": "application/json"}"User-Agent": "Mozilla/5.0 AFFI-App")
         try:
             return urllib.request.urlopen(req, timeout=timeout, context=self._ssl())
         except urllib.error.HTTPError as e:
