@@ -141,6 +141,11 @@ class AppPart5:
             return
         activity = PythonActivity.mActivity
         if self.recognizer is None:
+            if not SpeechRecognizer.isRecognitionAvailable(activity):
+                self.set_status("NO SPEECH")
+                self.mic_state_lbl.text = "Speech service nahi mili"
+                self.heard_lbl.text = "> Google app install / update karein (mic ke liye)"
+                return
             self.recognizer = SpeechRecognizer.createSpeechRecognizer(activity)
             self.listener = VoiceListener(self)
             self.recognizer.setRecognitionListener(self.listener)
@@ -148,7 +153,37 @@ class AppPart5:
         intent.putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL,
                         RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
         intent.putExtra(RecognizerIntent.EXTRA_LANGUAGE, self.settings.get("lang", "en-IN"))
+        intent.putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, True)
+        intent.putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 1)
         self.recognizer.startListening(intent)
+
+    MIC_ERRORS = {1: "network timeout", 2: "internet nahi", 3: "mic audio error",
+                  4: "server error", 5: "client error", 6: "kuch suna nahi",
+                  7: "samajh nahi aaya", 8: "mic busy", 9: "mic permission nahi",
+                  10: "too many requests", 11: "server disconnect",
+                  12: "zabaan support nahi", 13: "zabaan download nahi"}
+
+    def on_mic_error(self, code):
+        msg = self.MIC_ERRORS.get(code, "error %d" % code)
+        if code in (6, 7):                      # silence / not understood: just listen again
+            self.mic_state_lbl.text = "Listening..."
+            Clock.schedule_once(lambda dt: self.restart_listening(), 0.3)
+            return
+        self.mic_state_lbl.text = "Mic: " + msg
+        self.heard_lbl.text = "> mic error %d: %s" % (code, msg)
+        if code in (12, 13) and self.settings.get("lang") != "en-IN":
+            self.settings["lang"] = "en-IN"       # fall back to a language that works
+            self.save_settings()
+            self.heard_lbl.text = "> ye zabaan mic pe nahi chali, English (India) laga di"
+        if code == 9:
+            return                              # no permission: stop trying
+        if code in (5, 8):                      # recognizer stuck: make a fresh one
+            try:
+                self.recognizer.destroy()
+            except Exception:
+                pass
+            self.recognizer = None
+        Clock.schedule_once(lambda dt: self.restart_listening(), 1.5)
 
 
     @run_on_ui_thread
@@ -208,7 +243,17 @@ class AppPart5:
                 return
             except Exception:
                 pass
-        if not is_ai_task and len(text.split()) <= 4:
+        if not is_ai_task and len(text.split()) <= 5:
+            for w in ("band kar do", "band karo", "band kro", "close karo", "close kar do",
+                      "close ", "band "):
+                if w in text + " ":
+                    name = text
+                    for x in ("band kar do", "band karo", "band kro", "close karo",
+                              "close kar do", "close", "band", "app", "ko", "ki"):
+                        name = name.replace(x, " ")
+                    if name.strip():
+                        self.close_app(name.strip())
+                        return
             for name, package in APPS.items():
                 if name in text:
                     self.open_app(name, package)
@@ -221,21 +266,6 @@ class AppPart5:
                         return
         # everything else goes to the AI brain
         self.ask_ai(original)
-
-
-    def open_app(self, name, package):
-        if not ANDROID:
-            return
-        try:
-            activity = PythonActivity.mActivity
-            intent = activity.getPackageManager().getLaunchIntentForPackage(package)
-            if intent is None:
-                self.heard_lbl.text = f"> {name} not installed"
-                return
-            self.reply("open", app=name.capitalize())
-            activity.startActivity(intent)
-        except Exception as e:
-            self.heard_lbl.text = "> error: " + str(e)
 
 
     def on_pause(self):
