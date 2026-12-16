@@ -1,17 +1,22 @@
 [app]
-title = My App
-android.permissions = RECORD_AUDIO,INTERNET,QUERY_ALL_PACKAGES,WAKE_LOCK
+title = AFFI
+package.name = affi
 package.domain = org.affi
 source.dir = .
-source.include_exts = py
-version = 0.1
-requirements = python3,kivy
+source.include_exts = py,png,jpg,kv,atlas,ttf
+version = 1.0
+requirements = python3,kivy==2.3.0,pyjnius,android,certifi
 orientation = portrait
-android.permissions = INTERNET
+fullscreen = 0
+android.permissions = RECORD_AUDIO,INTERNET,QUERY_ALL_PACKAGES,WAKE_LOCK
 android.api = 33
-android.minapi = 21
+android.minapi = 24
+android.ndk_api = 24
 android.archs = arm64-v8a
 android.accept_sdk_license = True
+android.enable_androidx = True
 p4a.branch = v2024.01.21
+
 [buildozer]
 log_level = 2
+warn_on_root = 0
