@@ -127,7 +127,10 @@ class AppPart2:
         chat_clear.bind(on_release=do_chat_clear)
         body.add_widget(chat_clear)
 
-        body.add_widget(make_label("AFFI v1.1", 12, MUTED, halign="center", height=30))
+        st = PillButton("Self Test (sab check karo)", size_hint_y=None, height=dp(50))
+        st.bind(on_release=lambda *a: (sheet.dismiss(), self.self_test()))
+        body.add_widget(st)
+        body.add_widget(make_label("AFFI v1.3", 12, MUTED, halign="center", height=30))
 
         sv.add_widget(body)
         box.add_widget(sv)
