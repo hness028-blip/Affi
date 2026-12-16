@@ -1,43 +1,727 @@
 
+
+# AFFI - AI Assistant (advanced HUD design)
+# Dark navy theme, animated core ring that reacts to your voice,
+# battery ring, radar sweep, stat cards, quick app buttons, big mic button.
+
+import os
+import math
+import datetime
+
 from kivy.app import App
 from kivy.uix.boxlayout import BoxLayout
-from kivy.uix.button import Button
+from kivy.uix.floatlayout import FloatLayout
+from kivy.uix.gridlayout import GridLayout
+from kivy.uix.widget import Widget
 from kivy.uix.label import Label
+from kivy.uix.behaviors import ButtonBehavior
+from kivy.uix.modalview import ModalView
+from kivy.graphics import Color, Line, Ellipse, RoundedRectangle
+from kivy.clock import Clock
+from kivy.core.window import Window
+from kivy.metrics import dp, sp
+from kivy.utils import platform
 
-translations = {
-    "en": {
-        "welcome": "Welcome to Affi",
-        "btn":: "Switch to Hindi"
+# ---------------- colors ----------------
+BG = (0.035, 0.06, 0.10, 1)
+CARD = (0.06, 0.10, 0.16, 1)
+BORDER = (0.13, 0.22, 0.34, 1)
+CYAN = (0.20, 0.75, 1.00)
+BLUE = (0.35, 0.45, 1.00)
+PURPLE = (0.65, 0.45, 0.95)
+PINK = (0.95, 0.45, 0.80)
+TEXT = (1, 1, 1, 1)
+MUTED = (0.58, 0.66, 0.76, 1)
+MONO = "RobotoMono-Regular"
+
+USER_NAME = "Aftab"
+
+# ---------------- moods ----------------
+# Each mood changes the reply style, voice pitch/speed and accent color.
+MOODS = {
+    "Girlfriend": {
+        "desc": "Warm, affectionate, and playful",
+        "color": (0.95, 0.45, 0.75),
+        "pitch": 1.25, "speed": 1.0,
+        "hello": "Hi jaan, main yahin hoon. Bolo kya karun?",
+        "open": "Lo jaan, {app} khol diya.",
+        "time": "Jaan, abhi {time} baj rahe hain.",
+        "battery": "Battery {batt} percent hai, charge kar lo na please.",
+        "unknown": "Hmm jaan, ye samajh nahi aaya, phir se bolo na.",
     },
-    "hi": {
-        "welcome": "Affi mein Khush Amdeed",
-        "btn": "English mein Badlein"
-    }
+    "Partner": {
+        "desc": "Attentive, honest, and dependable",
+        "color": (0.25, 0.75, 1.0),
+        "pitch": 1.0, "speed": 1.0,
+        "hello": "Main sun raha hoon. Batao kya karna hai.",
+        "open": "Theek hai, {app} khol raha hoon.",
+        "time": "Abhi {time} ho rahe hain.",
+        "battery": "Battery {batt} percent hai.",
+        "unknown": "Sach kahun to ye samajh nahi aaya. Ek baar aur bolo.",
+    },
+    "Assistant": {
+        "desc": "Capable, direct, and easy to talk to",
+        "color": (0.40, 0.60, 1.0),
+        "pitch": 1.0, "speed": 1.05,
+        "hello": "Assistant ready. Command boliye.",
+        "open": "Opening {app}.",
+        "time": "Time is {time}.",
+        "battery": "Battery at {batt} percent.",
+        "unknown": "Command not recognized. Please repeat.",
+    },
+    "Zen": {
+        "desc": "Calm, present, and unhurried",
+        "color": (0.25, 0.85, 0.60),
+        "pitch": 0.9, "speed": 0.85,
+        "hello": "Saans lijiye. Main yahin hoon, aaram se boliye.",
+        "open": "Aaram se, {app} khul raha hai.",
+        "time": "Abhi {time} hain. Koi jaldi nahi.",
+        "battery": "Battery {batt} percent hai. Sab theek hai.",
+        "unknown": "Koi baat nahi, dobara aaram se boliye.",
+    },
+    "Hype": {
+        "desc": "Energetic, specific, and motivating",
+        "color": (1.0, 0.75, 0.15),
+        "pitch": 1.15, "speed": 1.2,
+        "hello": "Let's gooo! Bolo bhai, aaj kya todna hai?",
+        "open": "Boom! {app} open! Chalo shuru karo!",
+        "time": "{time} baj gaye! Time waste nahi karna, chalo!",
+        "battery": "{batt} percent battery! Full power mein raho!",
+        "unknown": "Arre bhai, phir se bolo, full energy ke saath!",
+    },
+}
+DEFAULT_MOOD = "Assistant"
+ASSISTANT_NAME = "AFFI"
+
+Window.clearcolor = BG
+ANDROID = platform == "android"
+
+if ANDROID:
+    from jnius import autoclass, PythonJavaClass, java_method
+    from android.runnable import run_on_ui_thread
+    from android.permissions import request_permissions, Permission
+
+    PythonActivity = autoclass("org.kivy.android.PythonActivity")
+    Intent = autoclass("android.content.Intent")
+    IntentFilter = autoclass("android.content.IntentFilter")
+    BatteryManager = autoclass("android.os.BatteryManager")
+    SpeechRecognizer = autoclass("android.speech.SpeechRecognizer")
+    TextToSpeech = autoclass("android.speech.tts.TextToSpeech")
+    Locale = autoclass("java.util.Locale")
+    RecognizerIntent = autoclass("android.speech.RecognizerIntent")
+else:
+    def run_on_ui_thread(f):
+        return f
+
+APPS = {
+    "youtube": "com.google.android.youtube",
+    "whatsapp": "com.whatsapp",
+    "instagram": "com.instagram.android",
+    "facebook": "com.facebook.katana",
+    "chrome": "com.android.chrome",
+    "camera": "com.android.camera",
+    "settings": "com.android.settings",
+    "gmail": "com.google.android.gm",
+    "maps": "com.google.android.apps.maps",
+    "play store": "com.android.vending",
 }
 
-class MyApp(App):
+HEALTH_NAMES = {1: "Unknown", 2: "Good", 3: "Overheat", 4: "Dead",
+                5: "Over volt", 6: "Failure", 7: "Cold"}
+
+
+# ---------------- helpers ----------------
+def gradient_text(text):
+    stops = [CYAN, BLUE, PURPLE, PINK]
+    n = len(text)
+    out = ""
+    for i, ch in enumerate(text):
+        t = i / max(n - 1, 1) * (len(stops) - 1)
+        j = min(int(t), len(stops) - 2)
+        f = t - j
+        c = [stops[j][k] + (stops[j + 1][k] - stops[j][k]) * f for k in range(3)]
+        out += "[color=%02x%02x%02x]%s[/color]" % (
+            int(c[0] * 255), int(c[1] * 255), int(c[2] * 255), ch)
+    return out
+
+
+def make_label(text="", size=16, color=TEXT, bold=False, halign="left",
+               font=None, markup=False, height=None):
+    kw = dict(text=text, font_size=sp(size), color=color, bold=bold,
+              halign=halign, valign="middle", markup=markup)
+    if font:
+        kw["font_name"] = font
+    lbl = Label(**kw)
+    lbl.bind(size=lambda w, s: setattr(w, "text_size", s))
+    if height:
+        lbl.size_hint_y = None
+        lbl.height = dp(height)
+    return lbl
+
+
+class Card(BoxLayout):
+    def __init__(self, radius=20, fill=CARD, border=BORDER, **kw):
+        super().__init__(**kw)
+        self.radius = dp(radius)
+        with self.canvas.before:
+            self.fill_color = Color(*fill)
+            self.bg = RoundedRectangle(radius=[self.radius])
+            self.border_color = Color(*border)
+            self.bd = Line(rounded_rectangle=(0, 0, 10, 10, self.radius), width=1.1)
+        self.bind(pos=self._redraw, size=self._redraw)
+
+    def _redraw(self, *a):
+        self.bg.pos = self.pos
+        self.bg.size = self.size
+        self.bd.rounded_rectangle = (self.x, self.y, self.width, self.height, self.radius)
+
+
+class PillButton(ButtonBehavior, Card):
+    def __init__(self, text, **kw):
+        super().__init__(radius=26, **kw)
+        self.add_widget(make_label(text, 16, TEXT, bold=True, halign="center"))
+
+    def on_press(self):
+        self.border_color.rgba = (*CYAN, 1)
+
+    def on_release(self):
+        self.border_color.rgba = BORDER
+
+
+class MoodRow(ButtonBehavior, Card):
+    def __init__(self, name, desc, color, active, **kw):
+        fill = (color[0] * 0.25, color[1] * 0.12, color[2] * 0.22, 1) if active else CARD
+        border = (*color, 1) if active else BORDER
+        super().__init__(radius=18, fill=fill, border=border,
+                         padding=(dp(14), dp(8)), spacing=dp(12),
+                         size_hint_y=None, height=dp(72), **kw)
+        dot = Widget(size_hint_x=None, width=dp(14))
+        with dot.canvas:
+            Color(*color, 1)
+            dot_e = Ellipse(size=(dp(12), dp(12)))
+        dot.bind(pos=lambda w, p: setattr(dot_e, "pos", (w.x, w.center_y - dp(6))),
+                 size=lambda w, s: setattr(dot_e, "pos", (w.x, w.center_y - dp(6))))
+        self.add_widget(dot)
+        col = BoxLayout(orientation="vertical")
+        col.add_widget(make_label(name, 19, (*color, 1) if active else TEXT, bold=True))
+        col.add_widget(make_label(desc, 13, MUTED))
+        self.add_widget(col)
+        if active:
+            self.add_widget(make_label("Active", 15, (*color, 1), bold=True,
+                                       halign="right", height=None))
+            self.children[0].size_hint_x = None
+            self.children[0].width = dp(64)
+
+
+class StatCard(Card):
+    def __init__(self, title, **kw):
+        super().__init__(orientation="vertical", padding=(dp(14), dp(10)), **kw)
+        self.title = make_label(title, 13, MUTED)
+        self.value = make_label("--", 22, TEXT, bold=True)
+        self.sub = make_label("", 12, MUTED)
+        self.add_widget(self.title)
+        self.add_widget(self.value)
+        self.add_widget(self.sub)
+
+
+class MicButton(ButtonBehavior, Widget):
+    def __init__(self, **kw):
+        super().__init__(**kw)
+        self.active = True
+        self.lbl = make_label("MIC", 16, TEXT, bold=True, halign="center", font=MONO)
+        self.add_widget(self.lbl)
+        self.bind(pos=self.draw, size=self.draw)
+
+    def set_active(self, on):
+        self.active = on
+        self.lbl.text = "MIC" if on else "OFF"
+        self.draw()
+
+    def draw(self, *a):
+        self.canvas.before.clear()
+        r = min(self.width, self.height) / 2
+        cx, cy = self.center
+        with self.canvas.before:
+            if self.active:
+                Color(*CYAN, 0.18)
+                Ellipse(pos=(cx - r, cy - r), size=(2 * r, 2 * r))
+                Color(*CYAN, 1)
+            else:
+                Color(0.10, 0.14, 0.20, 1)
+                Ellipse(pos=(cx - r, cy - r), size=(2 * r, 2 * r))
+                Color(0.4, 0.45, 0.5, 1)
+            Line(circle=(cx, cy, r - dp(2)), width=dp(1.6))
+        self.lbl.size = (2 * r, 2 * r)
+        self.lbl.pos = (cx - r, cy - r)
+
+
+class CoreRing(Widget):
+    """Animated HUD ring. level = mic loudness 0..1, battery = 0..100."""
+
+    def __init__(self, **kw):
+        super().__init__(**kw)
+        self.t = 0
+        self.level = 0.0
+        self.shown_level = 0.0
+        self.battery = 0
+        self.listening = False
+        self.accent = PINK
+        Clock.schedule_interval(self.draw, 1 / 30)
+
+    def draw(self, dt):
+        speed = 2.2 if self.listening else 1.0
+        self.t += dt * speed
+        self.shown_level += (self.level - self.shown_level) * 0.25
+        lvl = self.shown_level
+        cx, cy = self.center
+        R = min(self.width, self.height) / 2 * 0.92
+        if R <= 0:
+            return
+        self.canvas.clear()
+        with self.canvas:
+            # voice glow (grows when you speak)
+            for k in range(4):
+                r = R * (0.55 + 0.05 * k) * (1 + 0.12 * lvl)
+                Color(*CYAN, (0.05 + 0.10 * lvl) * (1 - k / 4))
+                Ellipse(pos=(cx - r, cy - r), size=(2 * r, 2 * r))
+
+            # thin static rings
+            for f, a in ((1.0, 0.22), (0.88, 0.16), (0.66, 0.14)):
+                Color(0.35, 0.55, 0.75, a)
+                Line(circle=(cx, cy, R * f), width=1)
+
+            # battery ring (segments)
+            segs = 48
+            on = int(segs * self.battery / 100)
+            seg_color = CYAN if self.battery > 20 else (1, 0.35, 0.35)
+            for i in range(segs):
+                a0 = i * 360 / segs + 1.5
+                a1 = a0 + 360 / segs - 3
+                if i < on:
+                    Color(*seg_color, 0.95)
+                else:
+                    Color(0.25, 0.32, 0.42, 0.35)
+                Line(circle=(cx, cy, R * 0.94, a0, a1), width=dp(1.6))
+
+            # rotating silver arcs
+            a = self.t * 35
+            Color(0.78, 0.84, 0.93, 0.9)
+            Line(circle=(cx, cy, R * 0.80, a, a + 115), width=dp(2.2))
+            Line(circle=(cx, cy, R * 0.80, a + 180, a + 240), width=dp(2.2))
+
+            # counter-rotating arc in the mood color
+            b = -self.t * 55
+            Color(*self.accent, 0.85)
+            Line(circle=(cx, cy, R * 0.72, b, b + 50), width=dp(1.6))
+            Color(*PURPLE, 0.6)
+            Line(circle=(cx, cy, R * 0.72, b + 160, b + 190), width=dp(1.6))
+
+            # radar sweep while listening
+            if self.listening:
+                sweep = self.t * 120
+                for k in range(14):
+                    ang = math.radians(sweep - k * 3)
+                    Color(*CYAN, 0.30 * (1 - k / 14))
+                    Line(points=[cx, cy,
+                                 cx + R * 0.64 * math.sin(ang),
+                                 cy + R * 0.64 * math.cos(ang)], width=dp(1))
+
+            # crosshair marks
+            Color(0.35, 0.55, 0.75, 0.6)
+            s = dp(7)
+            for i in range(8):
+                ang = math.radians(i * 45)
+                x = cx + R * 1.03 * math.sin(ang)
+                y = cy + R * 1.03 * math.cos(ang)
+                Line(points=[x - s, y, x + s, y], width=1)
+                Line(points=[x, y - s, x, y + s], width=1)
+
+
+# ---------------- voice listener ----------------
+if ANDROID:
+    class VoiceListener(PythonJavaClass):
+        __javainterfaces__ = ["android/speech/RecognitionListener"]
+        __javacontext__ = "app"
+
+        def __init__(self, app):
+            super().__init__()
+            self.app = app
+
+        @java_method("(Landroid/os/Bundle;)V")
+        def onReadyForSpeech(self, params):
+            Clock.schedule_once(lambda dt: self.app.set_status("LISTENING"))
+
+        @java_method("()V")
+        def onBeginningOfSpeech(self):
+            pass
+
+        @java_method("(F)V")
+        def onRmsChanged(self, rms):
+            self.app.ring.level = max(0.0, min(1.0, (rms + 2) / 12.0))
+
+        @java_method("([B)V")
+        def onBufferReceived(self, buf):
+            pass
+
+        @java_method("()V")
+        def onEndOfSpeech(self):
+            self.app.ring.level = 0.0
+            Clock.schedule_once(lambda dt: self.app.set_status("PROCESSING"))
+
+        @java_method("(I)V")
+        def onError(self, error):
+            self.app.ring.level = 0.0
+            Clock.schedule_once(lambda dt: self.app.restart_listening(), 1)
+
+        @java_method("(Landroid/os/Bundle;)V")
+        def onResults(self, results):
+            text = ""
+            matches = results.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
+            if matches is not None and matches.size() > 0:
+                text = matches.get(0)
+            Clock.schedule_once(lambda dt: self.app.on_heard(text))
+
+        @java_method("(Landroid/os/Bundle;)V")
+        def onPartialResults(self, results):
+            pass
+
+        @java_method("(ILandroid/os/Bundle;)V")
+        def onEvent(self, event_type, params):
+            pass
+
+
+# ---------------- app ----------------
+class AffiApp(App):
     def build(self):
-        self.current_lang = "en"
-        self.layout = BoxLayout(orientation='vertical')
+        self.title = ASSISTANT_NAME
+        self.recognizer = None
+        self.listener = None
+        self.listening_on = True
+        self.battery_pct = 0
+        self.mood = DEFAULT_MOOD
+        self.tts = None
+        self.sheet = None
 
-        self.label = Label(text=translations[self.current_lang]["welcome"])
-        self.btn = Button(text=translations[self.current_lang]["btn"])
-        self.btn.bind(on_release=self.toggle_lang)
+        root = BoxLayout(orientation="vertical",
+                         padding=(dp(18), dp(14), dp(18), dp(10)), spacing=dp(10))
 
-        self.mic_btn = Button(text='Mic')
-        self.mic_btn.bind(on_release=self.start_listening)
+        # top bar
+        top = BoxLayout(size_hint_y=None, height=dp(44), spacing=dp(8))
+        top.add_widget(Widget(size_hint_x=None, width=dp(96)))
+        top.add_widget(make_label(ASSISTANT_NAME, 22, TEXT, bold=True, halign="center"))
+        self.mood_btn = PillButton("Mood", size_hint_x=None, width=dp(96))
+        self.mood_btn.bind(on_release=lambda *a: self.open_mood_sheet())
+        top.add_widget(self.mood_btn)
+        root.add_widget(top)
 
-        self.layout.add_widget(self.label)
-        self.layout.add_widget(self.btn)
-        self.layout.add_widget(self.mic_btn)
-        return self.layout
+        # greeting + battery card
+        head = BoxLayout(size_hint_y=None, height=dp(96), spacing=dp(10))
+        greet = BoxLayout(orientation="vertical")
+        self.greet_lbl = make_label("", 18, MUTED)
+        greet.add_widget(self.greet_lbl)
+        greet.add_widget(make_label(USER_NAME, 32, TEXT, bold=True))
+        self.mic_state_lbl = make_label("Microphone starting...", 14, MUTED)
+        greet.add_widget(self.mic_state_lbl)
+        head.add_widget(greet)
+        self.batt_card = StatCard("Battery", size_hint_x=None, width=dp(120))
+        head.add_widget(self.batt_card)
+        root.add_widget(head)
 
-    def toggle_lang(self, instance):
-        if self.current_lang == "en":
-            self.current_lang = "hi"
+        # core ring with center text
+        core = FloatLayout()
+        self.ring = CoreRing(size_hint=(1, 1), pos_hint={"x": 0, "y": 0})
+        core.add_widget(self.ring)
+        center = BoxLayout(orientation="vertical", size_hint=(0.7, 0.42),
+                           pos_hint={"center_x": 0.5, "center_y": 0.5})
+        center.add_widget(make_label("—  A I   A S S I S T A N T  —", 12, MUTED,
+                                     halign="center", font=MONO))
+        center.add_widget(make_label(gradient_text("A F F I"), 54, bold=True,
+                                     halign="center", markup=True))
+        self.clock_core = make_label("", 16, TEXT, halign="center", font=MONO)
+        center.add_widget(self.clock_core)
+        self.status_lbl = make_label("S T A R T I N G", 12, MUTED,
+                                     halign="center", font=MONO)
+        center.add_widget(self.status_lbl)
+        core.add_widget(center)
+        root.add_widget(core)
+
+        # last heard
+        self.heard_lbl = make_label("> say: open youtube", 13, MUTED,
+                                    halign="center", font=MONO, height=24)
+        root.add_widget(self.heard_lbl)
+
+        # quick app buttons
+        quick = BoxLayout(size_hint_y=None, height=dp(52), spacing=dp(10))
+        for name in ("youtube", "whatsapp", "instagram"):
+            btn = PillButton(name.capitalize())
+            btn.bind(on_release=lambda b, n=name: self.open_app(n, APPS[n]))
+            quick.add_widget(btn)
+        root.add_widget(quick)
+
+        # stat cards
+        grid = GridLayout(cols=3, spacing=dp(10), size_hint_y=None, height=dp(190))
+        self.time_card = StatCard("Time")
+        self.date_card = StatCard("Today")
+        self.health_card = StatCard("Health")
+        self.temp_card = StatCard("Temp")
+        self.ram_card = StatCard("RAM")
+        self.storage_card = StatCard("Storage")
+        for c in (self.time_card, self.date_card, self.health_card,
+                  self.temp_card, self.ram_card, self.storage_card):
+            grid.add_widget(c)
+        root.add_widget(grid)
+
+        # mic button
+        bottom = FloatLayout(size_hint_y=None, height=dp(84))
+        self.mic_btn = MicButton(size_hint=(None, None), size=(dp(76), dp(76)),
+                                 pos_hint={"center_x": 0.5, "center_y": 0.5})
+        self.mic_btn.bind(on_release=self.toggle_mic)
+        bottom.add_widget(self.mic_btn)
+        root.add_widget(bottom)
+
+        Clock.schedule_interval(self.update_clock, 1)
+        Clock.schedule_interval(self.update_stats, 5)
+        self.update_clock(0)
+        self.update_stats(0)
+
+        if ANDROID:
+            self.init_tts()
+            request_permissions([Permission.RECORD_AUDIO], self.on_permissions)
         else:
-            self.current_lang = "en"
+            self.set_status("NOT ON ANDROID")
+        Clock.schedule_once(lambda dt: self.set_mood(self.mood, speak=False), 0)
+        return root
 
-        self.label.text = translations[self.current_lang]["welcome"]
-    
+    # ---------- moods ----------
+    def open_mood_sheet(self):
+        sheet = ModalView(size_hint=(1, None), height=dp(560),
+                          pos_hint={"x": 0, "y": 0},
+                          background_color=(0, 0, 0, 0.55),
+                          background="", auto_dismiss=True)
+        box = Card(orientation="vertical", radius=26, fill=(0.05, 0.08, 0.13, 1),
+                   padding=(dp(20), dp(16)), spacing=dp(10))
+        box.add_widget(make_label(f"Choose {ASSISTANT_NAME}'s Mood", 22, TEXT,
+                                  bold=True, height=34))
+        box.add_widget(make_label("Tunes voice energy, tone, and personality",
+                                  14, MUTED, height=22))
+        for name, m in MOODS.items():
+            active = name == self.mood
+            c = m["color"]
+            row = MoodRow(name, m["desc"], c, active)
+            row.bind(on_release=lambda r, n=name: self.pick_mood(n))
+            box.add_widget(row)
+        sheet.add_widget(box)
+        self.sheet = sheet
+        sheet.open()
 
+    def pick_mood(self, name):
+        if self.sheet:
+            self.sheet.dismiss()
+            self.sheet = None
+        self.set_mood(name)
+
+    def set_mood(self, name, speak=True):
+        self.mood = name
+        m = MOODS[name]
+        c = m["color"]
+        self.mood_btn.children[0].text = name if len(name) <= 9 else name[:8]
+        self.mood_btn.border_color.rgba = (*c, 1)
+        self.ring.accent = c
+        if speak:
+            self.say(m["hello"])
+
+    def reply(self, key, **kw):
+        text = MOODS[self.mood][key].format(**kw)
+        self.say(text)
+
+    # ---------- text to speech ----------
+    def init_tts(self):
+        try:
+            self.tts = TextToSpeech(PythonActivity.mActivity, None)
+        except Exception:
+            self.tts = None
+
+    def say(self, text):
+        self.heard_lbl.text = "> " + text
+        if not ANDROID or self.tts is None:
+            return
+        try:
+            m = MOODS[self.mood]
+            self.tts.setLanguage(Locale("hi", "IN"))
+            self.tts.setPitch(float(m["pitch"]))
+            self.tts.setSpeechRate(float(m["speed"]))
+            self.tts.speak(text, TextToSpeech.QUEUE_FLUSH, None, "affi")
+        except Exception:
+            pass
+
+    # ---------- updates ----------
+    def update_clock(self, dt):
+        now = datetime.datetime.now()
+        h = now.hour
+        if 5 <= h < 12:
+            g = "Good morning,"
+        elif 12 <= h < 17:
+            g = "Good afternoon,"
+        elif 17 <= h < 21:
+            g = "Good evening,"
+        else:
+            g = "Good night,"
+        self.greet_lbl.text = g
+        self.clock_core.text = now.strftime("%I:%M:%S %p")
+        self.time_card.value.text = now.strftime("%I:%M")
+        self.time_card.sub.text = now.strftime("%p")
+        self.date_card.value.text = now.strftime("%d")
+        self.date_card.sub.text = now.strftime("%a, %b")
+
+    def update_stats(self, dt):
+        if ANDROID:
+            try:
+                activity = PythonActivity.mActivity
+                st = activity.registerReceiver(
+                    None, IntentFilter(Intent.ACTION_BATTERY_CHANGED))
+                level = st.getIntExtra(BatteryManager.EXTRA_LEVEL, -1)
+                scale = st.getIntExtra(BatteryManager.EXTRA_SCALE, 100)
+                health = st.getIntExtra(BatteryManager.EXTRA_HEALTH, 1)
+                temp = st.getIntExtra(BatteryManager.EXTRA_TEMPERATURE, 0) / 10.0
+                plugged = st.getIntExtra(BatteryManager.EXTRA_PLUGGED, 0)
+                pct = int(level * 100 / scale) if scale else level
+                self.battery_pct = pct
+                self.ring.battery = pct
+                self.batt_card.value.text = f"{pct}%"
+                self.batt_card.sub.text = "Charging" if plugged else "On battery"
+                self.health_card.value.text = HEALTH_NAMES.get(health, "Unknown")
+                self.health_card.sub.text = "Battery"
+                self.temp_card.value.text = f"{temp:.0f}°C"
+                self.temp_card.sub.text = "Battery temp"
+            except Exception:
+                self.batt_card.value.text = "--"
+        else:
+            self.ring.battery = 72
+            self.batt_card.value.text = "72%"
+
+        try:
+            info = {}
+            with open("/proc/meminfo") as f:
+                for line in f:
+                    k, v = line.split(":")
+                    info[k] = int(v.split()[0])
+            total = info["MemTotal"] / 1048576
+            free = info.get("MemAvailable", info["MemFree"]) / 1048576
+            self.ram_card.value.text = f"{total - free:.1f}G"
+            self.ram_card.sub.text = f"of {total:.0f} GB"
+        except Exception:
+            self.ram_card.value.text = "--"
+
+        try:
+            path = "/storage/emulated/0" if ANDROID else "/"
+            s = os.statvfs(path)
+            total = s.f_blocks * s.f_frsize / 1e9
+            free = s.f_bavail * s.f_frsize / 1e9
+            self.storage_card.value.text = f"{free:.0f}G"
+            self.storage_card.sub.text = f"free of {total:.0f} GB"
+        except Exception:
+            self.storage_card.value.text = "--"
+
+    def set_status(self, text):
+        self.status_lbl.text = " ".join(text)
+        self.ring.listening = text == "LISTENING"
+        if text == "LISTENING":
+            self.mic_state_lbl.text = "Listening..."
+        elif text == "OFF":
+            self.mic_state_lbl.text = "Microphone muted"
+
+    # ---------- microphone ----------
+    def on_permissions(self, permissions, grants):
+        if all(grants):
+            Clock.schedule_once(lambda dt: self.start_listening(), 0.5)
+        else:
+            Clock.schedule_once(lambda dt: self.set_status("NO PERMISSION"))
+
+    @run_on_ui_thread
+    def start_listening(self):
+        if not ANDROID or not self.listening_on:
+            return
+        activity = PythonActivity.mActivity
+        if self.recognizer is None:
+            self.recognizer = SpeechRecognizer.createSpeechRecognizer(activity)
+            self.listener = VoiceListener(self)
+            self.recognizer.setRecognitionListener(self.listener)
+        intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
+        intent.putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL,
+                        RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+        intent.putExtra(RecognizerIntent.EXTRA_LANGUAGE, "en-IN")
+        self.recognizer.startListening(intent)
+
+    @run_on_ui_thread
+    def stop_listening(self):
+        if self.recognizer is not None:
+            self.recognizer.cancel()
+
+    def restart_listening(self):
+        if self.listening_on:
+            self.start_listening()
+
+    def toggle_mic(self, *args):
+        self.listening_on = not self.listening_on
+        self.mic_btn.set_active(self.listening_on)
+        if self.listening_on:
+            self.start_listening()
+        else:
+            self.ring.level = 0
+            self.set_status("OFF")
+            self.stop_listening()
+
+    # ---------- commands ----------
+    def on_heard(self, text):
+        text = (text or "").lower().strip()
+        delay = 0.5
+        if text:
+            self.heard_lbl.text = "> " + text
+            self.run_command(text)
+            delay = 3.0  # let the voice reply finish before listening again
+        Clock.schedule_once(lambda dt: self.restart_listening(), delay)
+
+    def run_command(self, text):
+        # switch mood by voice: "girlfriend mode", "hype mode", ...
+        for name in MOODS:
+            if name.lower() in text and ("mode" in text or "mood" in text):
+                self.set_mood(name)
+                return
+        if "time" in text or "tym" in text or "waqt" in text:
+            self.reply("time", time=datetime.datetime.now().strftime("%I:%M %p"))
+            return
+        if "battery" in text:
+            self.reply("battery", batt=self.battery_pct)
+            return
+        if "hello" in text or "hi " in text + " " or "salam" in text:
+            self.reply("hello")
+            return
+        for name, package in APPS.items():
+            if name in text:
+                self.open_app(name, package)
+                return
+        self.reply("unknown")
+
+    def open_app(self, name, package):
+        if not ANDROID:
+            return
+        try:
+            activity = PythonActivity.mActivity
+            intent = activity.getPackageManager().getLaunchIntentForPackage(package)
+            if intent is None:
+                self.heard_lbl.text = f"> {name} not installed"
+                return
+            self.reply("open", app=name.capitalize())
+            activity.startActivity(intent)
+        except Exception as e:
+            self.heard_lbl.text = "> error: " + str(e)
+
+    def on_pause(self):
+        return True
+
+    def on_resume(self):
+        self.restart_listening()
+
+
+if __name__ == "__main__":
+    AffiApp().run()
