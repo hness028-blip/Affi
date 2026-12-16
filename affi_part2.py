@@ -300,7 +300,8 @@ class AppPart2:
                     system += " " + CODE_RULES
                 contents = self.history[-12:] + [{"role": "user", "parts": [{"text": text}]}]
             answer = self._call_gemini(key, system, contents,
-                                       max_wait=90 if kind == "site" else 40)
+                                       max_wait=90 if kind == "site" else (60 if kind == "code" else 40),
+                                       fast=(kind == "chat"))
             if kind == "chat":
                 answer, actions = self.take_actions(answer)
             if kind != "site" and source != "coding":
@@ -316,7 +317,7 @@ class AppPart2:
             Clock.schedule_once(lambda dt: self._ai_done(kind, text, "", err, source, []))
 
 
-    def _call_gemini(self, key, system, contents, max_wait=40):
+    def _call_gemini(self, key, system, contents, max_wait=40, fast=True):
         try:
             import certifi
             ctx = ssl.create_default_context(cafile=certifi.where())
@@ -326,19 +327,27 @@ class AppPart2:
         def make_body(model, think_off):
             body = {"system_instruction": {"parts": [{"text": system}]},
                     "contents": contents}
+            cfg = {}
+            if fast:
+                cfg["maxOutputTokens"] = 400          # short spoken replies
             if think_off:
                 # answer straight away instead of "thinking" first (much faster)
                 if "2.5" in model:
-                    body["generationConfig"] = {"thinkingConfig": {"thinkingBudget": 0}}
+                    cfg["thinkingConfig"] = {"thinkingBudget": 0}
                 else:
-                    body["generationConfig"] = {"thinkingConfig": {"thinkingLevel": "low"}}
+                    cfg["thinkingConfig"] = {"thinkingLevel": "minimal"}
+            if cfg:
+                body["generationConfig"] = cfg
             return json.dumps(body).encode("utf-8")
 
         last_err = "unknown error"
         import time
         deadline = time.time() + max_wait        # chat: 40s, website: 90s
         for attempt in range(2):                 # 2 rounds over all models
-            for model in self.pick_models(key, ctx):
+            models = list(self.pick_models(key, ctx))
+            if not fast:   # code / website: stronger (non-lite) models first
+                models.sort(key=lambda m: "lite" in m)
+            for model in models:
                 think_off = True
                 for _try in range(2):            # 2nd try = without the speed setting
                     left = deadline - time.time()
@@ -351,7 +360,7 @@ class AppPart2:
                         method="POST",
                         headers={"Content-Type": "application/json", "x-goog-api-key": key})
                     try:
-                        with urllib.request.urlopen(req, timeout=min(30, left),
+                        with urllib.request.urlopen(req, timeout=min(20 if fast else 45, left),
                                                     context=ctx) as r:
                             data = json.loads(r.read().decode("utf-8"))
                         parts = data["candidates"][0]["content"]["parts"]
