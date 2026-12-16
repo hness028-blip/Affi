@@ -9,6 +9,8 @@ try:
     from affi_part5 import AppPart5
     from affi_part6 import AppPart6
     from affi_part7 import AppPart7
+    from affi_part8 import AppPart8
+
     from affi_server import AppServer
 except Exception:
     import traceback as _tb
@@ -27,7 +29,7 @@ except Exception:
     raise SystemExit
 
 
-class AffiApp(AppServer, AppPart7, AppPart6, AppPart1, AppPart2, AppPart3, AppPart4, AppPart5, App):
+classclass AffiApp(AppPart8, AppServer, AppPart7, AppPart6, AppPart1, AppPart2, AppPart3, AppPart4, AppPart5, App):
     pass
 
 
