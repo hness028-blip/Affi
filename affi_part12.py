@@ -80,7 +80,54 @@ def tool_alias(t):
     return None
 
 
+# ---- language fix: the mic hears Urdu, but AFFI answers in ROMAN Urdu,
+# because most phones have no Urdu voice and the Hindi voice can't read Urdu script
+try:
+    import affi_part2 as _p2
+    _p2.LANG_REPLY["ur-PK"] = ("IMPORTANT: The user speaks Urdu. Always reply in Urdu "
+                               "written in ROMAN (English letters), like 'Ji, main "
+                               "aap ki madad karti hoon'. Never use Urdu script.")
+except Exception:
+    pass
+
+
 class AppPart12:
+
+    # ---------------- voice for Urdu = Hindi/Indian voice (reads Roman Urdu well) ----
+    def tts_setup_lang(self):
+        if self.tts is not None and self.settings.get("lang") == "ur-PK":
+            for lang, country in (("hi", "IN"), ("en", "IN"), ("ur", "PK")):
+                try:
+                    if self.tts.setLanguage(Locale(lang, country)) >= 0:
+                        self.tts_lang = "%s-%s" % (lang, country)
+                        return
+                except Exception:
+                    pass
+        return super().tts_setup_lang()
+
+    # ---------------- "Tools" button on the main screen ----------------
+    def on_start(self):
+        try:
+            super().on_start()
+        except Exception:
+            pass
+        Clock.schedule_once(lambda dt: self._add_tools_button(), 1.0)
+
+    def _add_tools_button(self):
+        if getattr(self, "_tools_btn_added", False):
+            return
+        try:
+            for w in self.root.walk():
+                if isinstance(w, PillButton) and w.children and \
+                        getattr(w.children[0], "text", "") == "Calculator":
+                    row = w.parent
+                    b = PillButton("Tools")
+                    b.bind(on_release=lambda *a: self.tools_menu())
+                    row.add_widget(b, index=0)
+                    self._tools_btn_added = True
+                    return
+        except Exception as e:
+            write_crash("tools button: " + str(e))
 
     def run_command(self, text, original=None):
         raw = (original or text or "").strip()
