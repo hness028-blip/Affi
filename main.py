@@ -32,16 +32,47 @@ from kivy.core.window import Window
 from kivy.metrics import dp, sp
 from kivy.utils import platform
 
-# ---------------- colors ----------------
-BG = (0.035, 0.06, 0.10, 1)
-CARD = (0.06, 0.10, 0.16, 1)
-BORDER = (0.13, 0.22, 0.34, 1)
-CYAN = (0.20, 0.75, 1.00)
-BLUE = (0.35, 0.45, 1.00)
-PURPLE = (0.65, 0.45, 0.95)
-PINK = (0.95, 0.45, 0.80)
-TEXT = (1, 1, 1, 1)
-MUTED = (0.58, 0.66, 0.76, 1)
+# ---------------- themes / colors ----------------
+THEMES = {
+    "Navy": dict(BG=(0.035, 0.06, 0.10, 1), CARD=(0.06, 0.10, 0.16, 1),
+                 BORDER=(0.13, 0.22, 0.34, 1), SHEET=(0.05, 0.08, 0.13, 1),
+                 CYAN=(0.20, 0.75, 1.00), BLUE=(0.35, 0.45, 1.00),
+                 PURPLE=(0.65, 0.45, 0.95), PINK=(0.95, 0.45, 0.80),
+                 TEXT=(1, 1, 1, 1), MUTED=(0.58, 0.66, 0.76, 1)),
+    "Hacker": dict(BG=(0, 0, 0, 1), CARD=(0.02, 0.07, 0.03, 1),
+                   BORDER=(0.0, 0.35, 0.12, 1), SHEET=(0.01, 0.05, 0.02, 1),
+                   CYAN=(0.0, 1.0, 0.35), BLUE=(0.1, 0.85, 0.3),
+                   PURPLE=(0.5, 1.0, 0.5), PINK=(0.8, 1.0, 0.3),
+                   TEXT=(0.75, 1, 0.8, 1), MUTED=(0.25, 0.65, 0.35, 1)),
+    "Red Alert": dict(BG=(0.05, 0.0, 0.0, 1), CARD=(0.11, 0.02, 0.03, 1),
+                      BORDER=(0.40, 0.07, 0.09, 1), SHEET=(0.08, 0.01, 0.02, 1),
+                      CYAN=(1.0, 0.20, 0.20), BLUE=(1.0, 0.40, 0.25),
+                      PURPLE=(1.0, 0.55, 0.30), PINK=(1.0, 0.80, 0.30),
+                      TEXT=(1, 0.93, 0.93, 1), MUTED=(0.75, 0.50, 0.50, 1)),
+    "Neon Purple": dict(BG=(0.05, 0.02, 0.09, 1), CARD=(0.10, 0.05, 0.17, 1),
+                        BORDER=(0.30, 0.15, 0.45, 1), SHEET=(0.08, 0.04, 0.14, 1),
+                        CYAN=(0.85, 0.35, 1.00), BLUE=(0.55, 0.40, 1.00),
+                        PURPLE=(1.0, 0.35, 0.80), PINK=(0.30, 0.95, 1.00),
+                        TEXT=(1, 0.96, 1, 1), MUTED=(0.68, 0.58, 0.80, 1)),
+    "Light": dict(BG=(0.94, 0.95, 0.97, 1), CARD=(1, 1, 1, 1),
+                  BORDER=(0.82, 0.85, 0.90, 1), SHEET=(0.97, 0.97, 0.99, 1),
+                  CYAN=(0.10, 0.50, 0.95), BLUE=(0.30, 0.35, 0.95),
+                  PURPLE=(0.55, 0.30, 0.90), PINK=(0.90, 0.30, 0.60),
+                  TEXT=(0.08, 0.10, 0.15, 1), MUTED=(0.40, 0.45, 0.52, 1)),
+}
+THEME_NAMES = list(THEMES.keys())
+
+
+def apply_theme(name):
+    t = THEMES.get(name, THEMES["Navy"])
+    g = globals()
+    for k, v in t.items():
+        g[k] = v
+    Window.clearcolor = t["BG"]
+
+
+BG = CARD = BORDER = SHEET = TEXT = MUTED = None
+CYAN = BLUE = PURPLE = PINK = None
 MONO = "RobotoMono-Regular"
 
 USER_NAME = "Aftab"
@@ -107,11 +138,21 @@ GEMINI_MODELS = ["gemini-flash-latest", "gemini-2.5-flash", "gemini-2.0-flash"]
 GEMINI_URL = "https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent"
 
 BASE_RULES = (
-    "You are AFFI, a voice assistant app on the phone of a user named Aftab in Pakistan. "
-    "He speaks Urdu/Hindi mixed with English. Always reply in Roman Urdu "
+    "You are AFFI, a voice assistant on the phone of {name} in Pakistan. "
+    "He speaks Urdu/Hindi mixed with English. Reply in Roman Urdu "
     "(Urdu written in English letters), unless he writes in English. "
-    "Keep spoken replies short: 1 to 3 sentences, no markdown, no emojis, "
-    "because your reply is read aloud. "
+    "Talk like a real human friend, not a robot: short natural sentences, "
+    "casual words like 'achha', 'haan yaar', 'suno', 'arey', react to what he feels, "
+    "sometimes ask a small follow-up question, call him by name now and then. "
+    "Never say you are an AI language model. Keep replies to 1 to 3 sentences, "
+    "no markdown, no emojis, no lists, because your reply is read aloud. "
+)
+MEMORY_RULES = (
+    " MEMORY: Here is what you remember about {name} from before: {facts} "
+    "Use these naturally when it fits. If in this message he tells you a lasting fact "
+    "about himself (his likes, family, work, plans, dates, or says 'yaad rakhna'), "
+    "add at the very end one extra line exactly like: [[YAAD: short fact in Roman Urdu]]. "
+    "Only for new facts, not for every message."
 )
 MOOD_STYLE = {
     "Girlfriend": "Personality: warm, affectionate and playful, like a caring girlfriend. "
@@ -138,7 +179,7 @@ CODE_WORDS = ("code", "program", "script", "function", "python", "javascript",
 
 ASSISTANT_NAME = "AFFI"
 
-Window.clearcolor = BG
+apply_theme("Navy")
 Window.softinput_mode = "below_target"   # keyboard does not hide text boxes
 ANDROID = platform == "android"
 
@@ -193,8 +234,9 @@ def gradient_text(text):
     return out
 
 
-def make_label(text="", size=16, color=TEXT, bold=False, halign="left",
+def make_label(text="", size=16, color=None, bold=False, halign="left",
                font=None, markup=False, height=None):
+    color = color or TEXT
     kw = dict(text=text, font_size=sp(size), color=color, bold=bold,
               halign=halign, valign="middle", markup=markup)
     if font:
@@ -208,7 +250,9 @@ def make_label(text="", size=16, color=TEXT, bold=False, halign="left",
 
 
 class Card(BoxLayout):
-    def __init__(self, radius=20, fill=CARD, border=BORDER, **kw):
+    def __init__(self, radius=20, fill=None, border=None, **kw):
+        fill = fill or CARD
+        border = border or BORDER
         super().__init__(**kw)
         self.radius = dp(radius)
         with self.canvas.before:
@@ -454,15 +498,20 @@ class AffiApp(App):
         self.busy = False
         self.history = []
         self.store = JsonStore(os.path.join(self.user_data_dir, "affi.json"))
+        self.settings = self.load_settings()
+        apply_theme(self.settings["theme"])
+        self.history = self.load_json("affi_chat.json", [])
+        self.memories = self.load_json("affi_memory.json", [])
+        self.listening_on = bool(self.settings["auto_mic"])
 
         root = BoxLayout(orientation="vertical",
                          padding=(dp(18), dp(14), dp(18), dp(10)), spacing=dp(10))
 
         # top bar
         top = BoxLayout(size_hint_y=None, height=dp(44), spacing=dp(8))
-        self.key_btn = PillButton("Key", size_hint_x=None, width=dp(96))
-        self.key_btn.bind(on_release=lambda *a: self.open_key_sheet())
-        top.add_widget(self.key_btn)
+        self.set_btn = PillButton("Settings", size_hint_x=None, width=dp(104))
+        self.set_btn.bind(on_release=lambda *a: self.open_settings())
+        top.add_widget(self.set_btn)
         top.add_widget(make_label(ASSISTANT_NAME, 22, TEXT, bold=True, halign="center"))
         self.mood_btn = PillButton("Mood", size_hint_x=None, width=dp(96))
         self.mood_btn.bind(on_release=lambda *a: self.open_mood_sheet())
@@ -474,7 +523,8 @@ class AffiApp(App):
         greet = BoxLayout(orientation="vertical")
         self.greet_lbl = make_label("", 18, MUTED)
         greet.add_widget(self.greet_lbl)
-        greet.add_widget(make_label(USER_NAME, 32, TEXT, bold=True))
+        self.name_lbl = make_label(self.settings["name"], 32, TEXT, bold=True)
+        greet.add_widget(self.name_lbl)
         self.mic_state_lbl = make_label("Microphone starting...", 14, MUTED)
         greet.add_widget(self.mic_state_lbl)
         head.add_widget(greet)
@@ -545,6 +595,9 @@ class AffiApp(App):
         self.mic_btn = MicButton(size_hint=(None, None), size=(dp(76), dp(76)),
                                  pos_hint={"center_x": 0.5, "center_y": 0.5})
         self.mic_btn.bind(on_release=self.toggle_mic)
+        if not self.listening_on:
+            Clock.schedule_once(lambda dt: (self.mic_btn.set_active(False),
+                                            self.set_status("OFF")), 0)
         bottom.add_widget(self.mic_btn)
         root.add_widget(bottom)
 
@@ -573,7 +626,7 @@ class AffiApp(App):
                           pos_hint={"x": 0, "y": 0},
                           background_color=(0, 0, 0, 0.55),
                           background="", auto_dismiss=True)
-        box = Card(orientation="vertical", radius=26, fill=(0.05, 0.08, 0.13, 1),
+        box = Card(orientation="vertical", radius=26, fill=SHEET,
                    padding=(dp(20), dp(16)), spacing=dp(10))
         box.add_widget(make_label(f"Choose {ASSISTANT_NAME}'s Mood", 22, TEXT,
                                   bold=True, height=34))
@@ -618,16 +671,188 @@ class AffiApp(App):
 
     def say(self, text):
         self.heard_lbl.text = "> " + text
-        if not ANDROID or self.tts is None:
+        if not ANDROID or self.tts is None or not self.settings.get("speak", True):
             return
         try:
             m = MOODS[self.mood]
-            self.tts.setLanguage(Locale("hi", "IN"))
+            lang = self.settings.get("lang", "en-IN")
+            if lang.startswith("en"):
+                self.tts.setLanguage(Locale("en", "IN"))
+            else:
+                self.tts.setLanguage(Locale("hi", "IN"))
+            rate = {"Slow": 0.8, "Normal": 1.0, "Fast": 1.25}.get(
+                self.settings.get("speed", "Normal"), 1.0)
             self.tts.setPitch(float(m["pitch"]))
-            self.tts.setSpeechRate(float(m["speed"]))
+            self.tts.setSpeechRate(float(m["speed"]) * rate)
             self.tts.speak(text, TextToSpeech.QUEUE_FLUSH, None, "affi")
         except Exception:
             pass
+
+    # ---------- saved files ----------
+    def load_json(self, name, default):
+        try:
+            with open(os.path.join(self.user_data_dir, name), encoding="utf-8") as f:
+                return json.load(f)
+        except Exception:
+            return default
+
+    def save_json(self, name, data):
+        try:
+            os.makedirs(self.user_data_dir, exist_ok=True)
+            with open(os.path.join(self.user_data_dir, name), "w", encoding="utf-8") as f:
+                json.dump(data, f, ensure_ascii=False)
+        except Exception:
+            pass
+
+    def load_settings(self):
+        d = {"name": "Aftab", "theme": "Navy", "lang": "en-IN", "speed": "Normal",
+             "speak": True, "auto_mic": True}
+        d.update(self.load_json("affi_settings.json", {}))
+        return d
+
+    def save_settings(self):
+        self.save_json("affi_settings.json", self.settings)
+
+    # ---------- memory ----------
+    def take_memories(self, answer):
+        found = re.findall(r"\[\[\s*YAAD\s*:\s*(.*?)\]\]", answer, re.I | re.S)
+        for fact in found:
+            fact = " ".join(fact.split())
+            if fact and fact not in self.memories:
+                self.memories.append(fact)
+        if found:
+            self.memories = self.memories[-60:]
+            self.save_json("affi_memory.json", self.memories)
+        return re.sub(r"\[\[\s*YAAD\s*:.*?\]\]", "", answer, flags=re.I | re.S).strip()
+
+    # ---------- settings screen ----------
+    def open_settings(self):
+        sheet = ModalView(size_hint=(0.96, 0.92), background_color=(0, 0, 0, 0.6),
+                          background="", auto_dismiss=True)
+        box = Card(orientation="vertical", radius=22, fill=SHEET,
+                   padding=(dp(16), dp(12)), spacing=dp(8))
+        head = BoxLayout(size_hint_y=None, height=dp(44))
+        head.add_widget(make_label("Settings", 22, TEXT, bold=True))
+        close = PillButton("Close", size_hint_x=None, width=dp(90))
+        close.bind(on_release=lambda *a: sheet.dismiss())
+        head.add_widget(close)
+        box.add_widget(head)
+
+        sv = ScrollView()
+        body = GridLayout(cols=1, spacing=dp(8), size_hint_y=None,
+                          padding=(0, dp(4), 0, dp(20)))
+        body.bind(minimum_height=body.setter("height"))
+
+        def title(t, sub=None):
+            body.add_widget(make_label(t, 16, TEXT, bold=True, height=28))
+            if sub:
+                body.add_widget(make_label(sub, 12, MUTED, height=20))
+
+        def choice(key, options, labels=None, after=None):
+            row = GridLayout(cols=min(len(options), 3), spacing=dp(8),
+                             size_hint_y=None,
+                             height=dp(50) * ((len(options) + 2) // 3))
+            btns = []
+
+            def paint():
+                for b, v in btns:
+                    b.border_color.rgba = (*CYAN, 1) if self.settings.get(key) == v else BORDER
+
+            for i, v in enumerate(options):
+                b = PillButton(labels[i] if labels else str(v))
+                btns.append((b, v))
+
+                def pick(_b, v=v):
+                    self.settings[key] = v
+                    self.save_settings()
+                    paint()
+                    if after:
+                        after(v)
+                b.bind(on_release=pick)
+                row.add_widget(b)
+            body.add_widget(row)
+            Clock.schedule_once(lambda dt: paint(), 0)
+
+        # name
+        title("Aapka naam")
+        name_row = BoxLayout(size_hint_y=None, height=dp(48), spacing=dp(8))
+        name_in = TextInput(text=self.settings["name"], multiline=False, font_size=sp(15),
+                            background_color=CARD, foreground_color=TEXT,
+                            cursor_color=(*CYAN, 1), padding=(dp(12), dp(14)))
+        name_row.add_widget(name_in)
+        save_name = PillButton("Save", size_hint_x=None, width=dp(80))
+
+        def do_name(*a):
+            n = name_in.text.strip() or "Aftab"
+            self.settings["name"] = n
+            self.save_settings()
+            self.name_lbl.text = n
+            self.heard_lbl.text = "> naam save: " + n
+        save_name.bind(on_release=do_name)
+        name_row.add_widget(save_name)
+        body.add_widget(name_row)
+
+        # key
+        title("Gemini API key", "Saved: " + self.mask(self.get_key()))
+        kb = PillButton("Key badlo / Test karo", size_hint_y=None, height=dp(50))
+        kb.bind(on_release=lambda *a: (sheet.dismiss(), self.open_key_sheet()))
+        body.add_widget(kb)
+
+        # theme
+        title("Theme / Design", "Badalne ke baad app band karke dobara kholiye")
+        choice("theme", THEME_NAMES, after=lambda v: setattr(
+            self.heard_lbl, "text", "> theme '%s' agli baar app kholne pe lagegi" % v))
+
+        # language
+        title("Sunne ki zabaan", "Mic aapki baat kis zabaan mein samjhe")
+        choice("lang", ["ur-PK", "hi-IN", "en-IN", "en-US"],
+               ["Urdu", "Hindi", "Eng (India)", "English"])
+
+        # speed
+        title("Bolne ki speed")
+        choice("speed", ["Slow", "Normal", "Fast"])
+
+        # speak replies
+        title("Jawab bol ke sunaye?")
+        choice("speak", [True, False], ["Haan", "Nahi"])
+
+        # auto mic
+        title("App khulte hi mic on ho?")
+        choice("auto_mic", [True, False], ["Haan", "Nahi"])
+
+        # memory
+        title("Yaadein", "AFFI ko %d baatein yaad hain" % len(self.memories))
+        mem_row = BoxLayout(size_hint_y=None, height=dp(50), spacing=dp(8))
+        see = PillButton("Dekho")
+        see.bind(on_release=lambda *a: self.show_text(
+            "AFFI ko yaad hai", "\n".join("- " + m for m in self.memories) or "Abhi kuch yaad nahi."))
+        forget = PillButton("Sab mitao")
+
+        def do_forget(*a):
+            self.memories = []
+            self.save_json("affi_memory.json", self.memories)
+            self.heard_lbl.text = "> saari yaadein mit gayin"
+        forget.bind(on_release=do_forget)
+        mem_row.add_widget(see)
+        mem_row.add_widget(forget)
+        body.add_widget(mem_row)
+
+        title("Baat-cheet ki history")
+        chat_clear = PillButton("Chat history mitao", size_hint_y=None, height=dp(50))
+
+        def do_chat_clear(*a):
+            self.history = []
+            self.save_json("affi_chat.json", self.history)
+            self.heard_lbl.text = "> chat history mit gayi"
+        chat_clear.bind(on_release=do_chat_clear)
+        body.add_widget(chat_clear)
+
+        body.add_widget(make_label("AFFI v1.1", 12, MUTED, halign="center", height=30))
+
+        sv.add_widget(body)
+        box.add_widget(sv)
+        sheet.add_widget(box)
+        sheet.open()
 
     # ---------- API key ----------
     def key_file(self):
@@ -673,7 +898,7 @@ class AffiApp(App):
                           pos_hint={"center_x": 0.5, "top": 0.97},
                           background_color=(0, 0, 0, 0.6), background="",
                           auto_dismiss=True)
-        box = Card(orientation="vertical", radius=22, fill=(0.05, 0.08, 0.13, 1),
+        box = Card(orientation="vertical", radius=22, fill=SHEET,
                    padding=(dp(18), dp(14)), spacing=dp(10))
         box.add_widget(make_label("Gemini API key", 20, TEXT, bold=True, height=30))
         status = make_label("Saved key: " + self.mask(self.get_key()), 13, MUTED, height=22)
@@ -764,15 +989,20 @@ class AffiApp(App):
                 system = SITE_RULES
                 contents = [{"role": "user", "parts": [{"text": text}]}]
             else:
-                system = BASE_RULES + MOOD_STYLE.get(self.mood, "")
+                name = self.settings.get("name", "Aftab")
+                facts = "; ".join(self.memories[-40:]) or "nothing yet"
+                system = (BASE_RULES.format(name=name) + MOOD_STYLE.get(self.mood, "")
+                          + MEMORY_RULES.format(name=name, facts=facts))
                 if kind == "code":
                     system += " " + CODE_RULES
                 contents = self.history[-12:] + [{"role": "user", "parts": [{"text": text}]}]
             answer = self._call_gemini(key, system, contents)
             if kind != "site":
+                answer = self.take_memories(answer)
                 self.history.append({"role": "user", "parts": [{"text": text}]})
                 self.history.append({"role": "model", "parts": [{"text": answer}]})
-                self.history = self.history[-12:]
+                self.history = self.history[-20:]
+                self.save_json("affi_chat.json", self.history)
             Clock.schedule_once(lambda dt: self._ai_done(kind, text, answer, None))
         except Exception as e:
             err = str(e)
@@ -906,7 +1136,7 @@ class AffiApp(App):
     def show_text(self, title, text, copy=False):
         sheet = ModalView(size_hint=(0.95, 0.85), background_color=(0, 0, 0, 0.7),
                           background="")
-        box = Card(orientation="vertical", radius=22, fill=(0.03, 0.05, 0.09, 1),
+        box = Card(orientation="vertical", radius=22, fill=SHEET,
                    padding=(dp(14), dp(12)), spacing=dp(8))
         box.add_widget(make_label(title, 20, TEXT, bold=True, height=30))
         sv = ScrollView()
@@ -1035,7 +1265,7 @@ class AffiApp(App):
         intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
         intent.putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL,
                         RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
-        intent.putExtra(RecognizerIntent.EXTRA_LANGUAGE, "en-IN")
+        intent.putExtra(RecognizerIntent.EXTRA_LANGUAGE, self.settings.get("lang", "en-IN"))
         self.recognizer.startListening(intent)
 
     @run_on_ui_thread
