@@ -8,8 +8,8 @@
 #  3) "Built by Aftab": welcome message on first open + "tumhe kisne banaya".
 #  4) SIM & phone: "sim info", "number info 03001234567",
 #     "whatsapp 03001234567" (chat without saving), "packages", "secret codes"
-#  5) Security: "website check google.com", "password check <password>",
-#     "password banao", "qr scan"
+#  (security tools are in affi_part13.py)
+#
 from affi_base import *  # noqa
 from affi_widgets import *  # noqa
 import hashlib
@@ -257,25 +257,6 @@ class AppPart11:
         if t in ("secret codes", "secret code", "hidden codes", "codes", "khufia codes"):
             self.secret_codes()
             return True
-        # --- security ---
-        for w in ("website check ", "site check ", "link check ", "url check "):
-            if t.startswith(w):
-                url = raw.split(None, 2)[2] if len(raw.split()) > 2 else ""
-                threading.Thread(target=self.website_check, args=(url,), daemon=True).start()
-                self._t11("Website check ho rahi hai...")
-                return True
-        if t.startswith("password check "):
-            pw = raw.split(None, 2)[2] if len(raw.split()) > 2 else ""
-            threading.Thread(target=self.password_check, args=(pw,), daemon=True).start()
-            self._t11("Password check ho raha hai...")
-            return True
-        if t in ("password banao", "password bana do", "new password", "password generate",
-                 "strong password"):
-            self.password_make()
-            return True
-        if t in ("qr scan", "qr code scan", "scan qr", "qr", "barcode scan"):
-            self.qr_scan()
-            return True
         return False
 
     # ================= SIM & phone =================
@@ -446,18 +427,9 @@ class AppPart11:
         Uri = autoclass("android.net.Uri")
         self.start_intent(Intent(Intent.ACTION_DIAL, Uri.parse("tel:" + Uri.encode(code))))
 
-    # ================= security =================
-    def website_check(self, url):
+    def _detach(self):
         try:
-            url = (url or "").strip()
-            if not url:
-                self._t11("Aise likhein: website check example.com")
-                return
-            if "://" not in url:
-                url = "https://" + url
-            p = urllib.parse.urlparse(url)
-            host = (p.hostname or "").lower()
-            notes, risk = [], 0
-            if re.match(r"^\d+\.\d+\.\d+\.\d+$", host):
-                notes.append("Naam ki jagah IP address - shak wali baat")
-       
+            from jnius import detach
+            detach()
+        except Exception:
+            pass
