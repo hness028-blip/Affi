@@ -1,4 +1,5 @@
 # AFFI - AI Assistant
+import importlib
 try:
     from affi_base import *  # noqa
     from affi_widgets import *  # noqa
@@ -9,7 +10,6 @@ try:
     from affi_part5 import AppPart5
     from affi_part6 import AppPart6
     from affi_part7 import AppPart7
-    from affi_part8 import AppPart8
     from affi_server import AppServer
 except Exception:
     import traceback as _tb
@@ -24,11 +24,28 @@ except Exception:
                              readonly=True, font_size=28,
                              background_color=(0, 0, 0, 1),
                              foreground_color=(1, 1, 1, 1))
+
     AffiApp().run()
     raise SystemExit
 
 
-class AffiApp(AppServer, AppPart8, AppPart7, AppPart6, AppPart1, AppPart2, AppPart3, AppPart4, AppPart5, App):
+# extra parts 8 to 15: if the file is there it is added, if not it is skipped
+_EXTRA = []
+for _n in range(15, 7, -1):
+    _name = "affi_part%d" % _n
+    try:
+        _m = importlib.import_module(_name)
+        _EXTRA.append(getattr(_m, "AppPart%d" % _n))
+    except ModuleNotFoundError as _e:
+        if getattr(_e, "name", "") != _name:
+            write_crash("%s: %s" % (_name, _e))
+    except Exception:
+        import traceback as _tb2
+        write_crash(_name + "\n" + _tb2.format_exc())
+
+
+class AffiApp(AppServer, *_EXTRA, AppPart7, AppPart6, AppPart1, AppPart2,
+              AppPart3, AppPart4, AppPart5, App):
     pass
 
 
