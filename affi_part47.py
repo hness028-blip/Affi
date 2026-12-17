@@ -120,6 +120,31 @@ class AppPart47:
                 Clock.schedule_once(lambda dt: load())
             threading.Thread(target=run, daemon=True).start()
 
+        def note(uid, old):
+            nv = ModalView(size_hint=(0.92, None), height=dp(240), background_color=(0, 0, 0, 0.7),
+                           background="")
+            nb = BoxLayout(orientation="vertical", padding=dp(16), spacing=dp(10))
+            nb.add_widget(make_label("Is user ka note (jaise: Ali, Lahore)", 16, TEXT, bold=True,
+                                     halign="center"))
+            ti = TextInput(text=old or "", multiline=False, font_size=sp(18), size_hint_y=None,
+                           height=dp(52))
+            nb.add_widget(ti)
+            okb = PillButton("Save", size_hint_y=None, height=dp(48))
+            nb.add_widget(okb)
+            nv.add_widget(nb)
+
+            def go(*a):
+                nv.dismiss()
+                act(uid, {"note": ti.text.strip()})
+            okb.bind(on_release=go)
+            ti.bind(on_text_validate=go)
+            nv.open()
+
+        try:
+            mine = self.device_id() if hasattr(self, "device_id") else ""
+        except Exception:
+            mine = ""
+
         def show(users, err=""):
             lst.clear_widgets()
             if err:
@@ -130,8 +155,15 @@ class AppPart47:
                 secs, ago = _ago(u.get("last", ""))
                 on = secs < 600
                 active += on
-                c = BoxLayout(orientation="vertical", size_hint_y=None, height=dp(150),
+                uid = u.get("id", "")
+                me = bool(mine) and uid == mine
+                c = BoxLayout(orientation="vertical", size_hint_y=None, height=dp(178),
                               padding=dp(8), spacing=dp(4))
+                nt = (u.get("note") or "").strip()
+                c.add_widget(make_label(("[color=ffd54a]YEH AAP KA PHONE[/color]   " if me else "")
+                                        + ("[color=ffd54a]Note: %s[/color]" % nt if nt else
+                                           "[color=888888]Note: (khaali - Note dabayein)[/color]"),
+                                        14, TEXT, bold=True, markup=True, height=24))
                 c.add_widget(make_label(("[color=33ff77]●[/color] " if on else "[color=777777]●[/color] ")
                                         + "%s  -  %s" % (u.get("name") or "?", u.get("phone") or ""),
                                         15, TEXT, bold=True, markup=True, height=26))
@@ -140,18 +172,21 @@ class AppPart47:
                                         13, CYAN, height=22))
                 c.add_widget(make_label("ID: " + u.get("id", ""), 11, MUTED, height=18))
                 r = BoxLayout(size_hint_y=None, height=dp(44), spacing=dp(4))
-                uid = u.get("id", "")
                 for pl in ("Basic", "Pro", "Full"):
                     b = PillButton(pl + (" *" if u.get("plan") == pl else ""))
                     b.bind(on_release=lambda w, pl=pl, uid=uid: act(uid, {"plan": pl, "features": None,
                                                                           "apps": None}))
                     r.add_widget(b)
-                bl = PillButton("Unblock" if u.get("blocked") else "Block")
-                bl.bind(on_release=lambda w, uid=uid, b=u.get("blocked"): act(uid, {"blocked": not b}))
-                r.add_widget(bl)
-                dl = PillButton("Del", size_hint_x=None, width=dp(56))
-                dl.bind(on_release=lambda w, uid=uid: delete(uid))
-                r.add_widget(dl)
+                nbt = PillButton("Note", size_hint_x=None, width=dp(64))
+                nbt.bind(on_release=lambda w, uid=uid, nt=nt: note(uid, nt))
+                r.add_widget(nbt)
+                if not me:      # never block/delete the owner's own phone by mistake
+                    bl = PillButton("Unblock" if u.get("blocked") else "Block")
+                    bl.bind(on_release=lambda w, uid=uid, b=u.get("blocked"): act(uid, {"blocked": not b}))
+                    r.add_widget(bl)
+                    dl = PillButton("Del", size_hint_x=None, width=dp(56))
+                    dl.bind(on_release=lambda w, uid=uid: delete(uid))
+                    r.add_widget(dl)
                 c.add_widget(r)
                 lst.add_widget(c)
             title.text = "Users: %d  (active %d)" % (len(users), active)

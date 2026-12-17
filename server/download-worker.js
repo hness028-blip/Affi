@@ -116,14 +116,14 @@ async function load(){const d=await api({action:"list"});
  document.getElementById("cfg").innerHTML='<div class="u"><b>Naye users ka plan:</b> <select id="dp">'+PL.map(x=>'<option'+(x==d.cfg.defaultPlan?' selected':'')+'>'+x+'</option>').join("")+'</select> <button onclick="saveCfg()">Save</button><div class="m">Basic = sirf chat. Pro = chat, Live, tools, PDF, kuch apps. Full = sab kuch.</div></div>';
  document.getElementById("list").innerHTML=d.users.length?"":"Abhi koi user nahi.";
  for(const u of d.users){const pf=u.features||null;const el=document.createElement("div");el.className="u";
-  el.innerHTML='<b>'+esc(u.name||"?")+'</b> <span class="m">'+esc(u.phone||"")+' | v'+esc(u.version||"")+' | '+esc((u.last||"").slice(0,16).replace("T"," "))+'</span><div class="m">ID: '+esc(u.id)+'</div>'+
-  '<div>Plan: <select class="pl">'+PL.map(x=>'<option'+(x==u.plan?' selected':'')+'>'+x+'</option>').join("")+'</select> <label class="f"><input type="checkbox" class="bl"'+(u.blocked?' checked':'')+'> Block</label></div>'+
+  el.innerHTML='<div style="color:#ffd54a;font-weight:bold">'+(u.note?'Note: '+esc(u.note):'')+'</div><b>'+esc(u.name||"?")+'</b> <span class="m">'+esc(u.phone||"")+' | v'+esc(u.version||"")+' | '+esc((u.last||"").slice(0,16).replace("T"," "))+'</span><div class="m">ID: '+esc(u.id)+'</div>'+
+  '<div>Note: <input class="nt" style="width:70%" value="'+esc(u.note||"")+'" placeholder="jaise: Ali, Lahore"></div><div>Plan: <select class="pl">'+PL.map(x=>'<option'+(x==u.plan?' selected':'')+'>'+x+'</option>').join("")+'</select> <label class="f"><input type="checkbox" class="bl"'+(u.blocked?' checked':'')+'> Block</label></div>'+
   '<div class="m">Features (khaali chhorein to plan wale):</div><div>'+F.map(f=>'<label class="f"><input type="checkbox" class="ft" value="'+f+'"'+(pf&&pf.includes(f)?' checked':'')+'> '+N[f]+'</label>').join("")+'</div>'+
   '<div>Apps (comma se, * = sab): <input class="ap" style="width:95%" value="'+esc(u.apps==null?"":u.apps)+'" placeholder="plan wali"></div>'+
   '<div>Roz ke sawal: <input class="ch" style="width:80px" value="'+esc(u.chat==null?"":u.chat)+'" placeholder="plan"> Live minute: <input class="lv" style="width:80px" value="'+esc(u.live==null?"":u.live)+'" placeholder="plan"></div>'+
   '<div style="margin-top:8px"><button class="sv">Save</button> <button class="dl" style="background:#b91c1c">Delete</button></div>';
   el.querySelector(".sv").onclick=async()=>{const ft=[...el.querySelectorAll(".ft:checked")].map(x=>x.value);const num=v=>v.trim()===""?null:Number(v);
-   await api({action:"set",id:u.id,data:{plan:el.querySelector(".pl").value,blocked:el.querySelector(".bl").checked,features:ft.length?ft:null,apps:el.querySelector(".ap").value.trim()===""?null:el.querySelector(".ap").value.trim(),chat:num(el.querySelector(".ch").value),live:num(el.querySelector(".lv").value)}});alert("Saved")};
+   await api({action:"set",id:u.id,data:{note:el.querySelector(".nt").value.trim(),plan:el.querySelector(".pl").value,blocked:el.querySelector(".bl").checked,features:ft.length?ft:null,apps:el.querySelector(".ap").value.trim()===""?null:el.querySelector(".ap").value.trim(),chat:num(el.querySelector(".ch").value),live:num(el.querySelector(".lv").value)}});alert("Saved")};
   el.querySelector(".dl").onclick=async()=>{if(confirm("Delete "+u.id+"?")){await api({action:"del",id:u.id});load()}};
   document.getElementById("list").appendChild(el)}}
 async function saveCfg(){await api({action:"cfg",defaultPlan:document.getElementById("dp").value});alert("Saved")}
