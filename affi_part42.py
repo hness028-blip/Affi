@@ -35,6 +35,21 @@ FATAL = ("api key", "api_key", "permission", "http 400", "http 401", "http 403")
 
 class AppPart42:
 
+    def on_start(self):
+        # build 168 could switch the fine Live tuning off after its 1007 bug: turn it back on once
+        try:
+            if not self.settings.get("p42_reset"):
+                self.settings["live_adv"] = True
+                self.settings.pop("live_model", None)
+                self.settings["p42_reset"] = True
+                self.save_settings()
+        except Exception:
+            pass
+        try:
+            return super().on_start()
+        except Exception:
+            return None
+
     # ---------------------------------------------------------- call never drops
     def _p31_fail(self, err):
         e = str(err).lower()
