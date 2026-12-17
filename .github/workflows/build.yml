@@ -43,6 +43,18 @@ jobs:
             .buildozer
           key: buildozer-${{ hashFiles('buildozer.spec') }}
 
+      - name: Use AFFI signing key (same key every build)
+        env:
+          KS: ${{ secrets.AFFI_DEBUG_KEYSTORE }}
+        run: |
+          if [ -n "$KS" ]; then
+            mkdir -p ~/.android
+            echo "$KS" | base64 -d > ~/.android/debug.keystore
+            echo "AFFI signing key in use"
+          else
+            echo "No AFFI_DEBUG_KEYSTORE secret yet - using a random key"
+          fi
+
       - name: Build APK
         run: yes | buildozer -v android debug
 
