@@ -163,9 +163,22 @@ class AppPart47:
 
             def run():
                 try:
-                    d = _api({"pass": pw, "action": "list"})
+                    try:
+                        d = _api({"pass": pw, "action": "list"})
+                    except Exception as e0:
+                        # phone keyboards often make the first letter capital: try the other case
+                        if "403" in str(e0) and pw[:1].isalpha():
+                            alt = pw[:1].swapcase() + pw[1:]
+                            d = _api({"pass": alt, "action": "list"})
+                            self.settings["owner_pass"] = alt
+                            self.save_settings()
+                        else:
+                            raise
                     us = d.get("users", [])
                     err = "" if not d.get("error") else ("Server par KV binding nahi hai: " + d["error"])
+                except ValueError:
+                    us, err = [], ("Server par naya code (215 line) abhi Deploy nahi hua - "
+                                   "Cloudflare mein shutup worker ka code dobara paste karke Deploy dabayein.")
                 except Exception as e:
                     us, err = [], ("Password ghalat ya server masla: " + str(e)[:80])
                     if "403" in str(e):
