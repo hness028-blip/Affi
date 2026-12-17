@@ -25,6 +25,7 @@ DEFAULT_LINKS = [
     ("API key banane ka page", "https://aistudio.google.com/apikey"),
     ("ShutUp download page", "https://shutup.hness028.workers.dev"),
     ("ShutUp admin page", "https://affi.hness028.workers.dev/admin"),
+    ("ShutUp plans panel", "https://shutup.hness028.workers.dev/panel"),
     ("Voice Chat admin page", "https://voicechat.hness028.workers.dev/admin"),
     ("Agora console", "https://console.agora.io"),
     ("Cloudflare dashboard", "https://dash.cloudflare.com"),
@@ -36,6 +37,7 @@ DEFAULT_LINKS = [
 # spoken words -> which link
 ALIASES = [
     (("api", "key", "aistudio", "ai studio", "چابی", "کی"), "API key banane ka page"),
+    (("plan", "panel", "features"), "ShutUp plans panel"),
     (("download", "share", "app ka link"), "ShutUp download page"),
     (("voice chat admin", "voicechat admin", "chat admin", "voice chat server"), "Voice Chat admin page"),
     (("admin", "server", "control"), "ShutUp admin page"),

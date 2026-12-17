@@ -7,6 +7,9 @@
 //   /key         -> your Gemini key for the app's live voice call, so users don't need
 //                   their own key (secret GEMINI_KEY). Turn it off: set secret KEY_OFF = 1
 //   /owner?pass= -> checks the owner password (secret ADMIN_PASS, same as your admin password)
+//   /perm?id=    -> what this phone may use (plan, features, apps) - the app asks on start
+//   /panel       -> YOUR plans page: every user, their plan, features, apps, daily limit
+//                   (needs a KV namespace bound as  KV  - Settings > Bindings > KV namespace)
 // Optional: block updates for some phones -> secret HOLD = "id1,id2"
 // Optional: block the voice key for some phones -> secret BLOCK = "id1,id2"
 const REPO = "hness028-blip/affi";
@@ -65,10 +68,113 @@ Already installed? It updates on top, your settings stay.</small>
 </div></body></html>`;
 }
 
+// ---------------------------------------------------------------- plans
+const FEATURES = ["chat", "live", "tools", "pdf", "termux", "code", "github", "agent"];
+const FEATURE_NAMES = { chat: "Chat", live: "Live voice call", tools: "Tools", pdf: "PDF",
+  termux: "Termux", code: "Code runner", github: "GitHub", agent: "Agent (phone ke kaam)" };
+const PLANS = {
+  Basic: { features: ["chat"], apps: "", chat: 30, live: 0 },
+  Pro:   { features: ["chat", "live", "tools", "pdf"], apps: "whatsapp,youtube,chrome,camera,gallery,contacts,phone,messages", chat: 200, live: 30 },
+  Full:  { features: FEATURES, apps: "*", chat: 0, live: 0 },          // 0 = no limit
+};
+
+async function getUser(env, id) {
+  if (!env.KV || !id) return null;
+  return JSON.parse((await env.KV.get("u:" + id)) || "null");
+}
+
+async function permFor(env, id, info) {
+  const cfg = env.KV ? JSON.parse((await env.KV.get("cfg")) || "{}") : {};
+  let u = await getUser(env, id);
+  if (!u) u = { plan: cfg.defaultPlan || "Full", first: new Date().toISOString() };
+  Object.assign(u, info, { last: new Date().toISOString() });
+  if (env.KV && id) await env.KV.put("u:" + id, JSON.stringify(u));
+  const p = PLANS[u.plan] || PLANS.Full;
+  const features = u.features || p.features;
+  return {
+    plan: u.plan, features, apps: u.apps != null ? u.apps : p.apps,
+    chat_limit: u.chat != null ? u.chat : p.chat, live_limit: u.live != null ? u.live : p.live,
+    blocked: !!u.blocked, note: u.note || "",
+  };
+}
+
+const PANEL = `<!doctype html><html><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1"><title>ShutUp plans</title>
+<style>body{margin:0;background:#0b0f19;color:#e8ecf5;font-family:system-ui,sans-serif;padding:14px}
+input,select,button{font-size:16px;border-radius:10px;border:1px solid #2b3550;background:#141b2b;color:#fff;padding:10px}
+button{background:#2563eb;border:0;font-weight:700}.u{background:#121a2a;border:1px solid #24304a;border-radius:14px;padding:12px;margin:10px 0}
+.f{display:inline-block;margin:4px 10px 4px 0}.m{color:#93a3c0;font-size:13px}h2{margin:6px 0}</style></head><body>
+<h2>ShutUp - users &amp; plans</h2>
+<div><input id="p" type="password" placeholder="Admin password"> <button onclick="load()">Kholo</button></div>
+<div id="cfg"></div><div id="list" class="m">Password daal kar Kholo dabayein.</div>
+<script>
+const F=${JSON.stringify(FEATURES)}, N=${JSON.stringify(FEATURE_NAMES)}, PL=${JSON.stringify(Object.keys(PLANS))};
+let P=""; try{P=localStorage.getItem("su_p")||""}catch(e){} document.getElementById("p").value=P;
+async function api(b){P=document.getElementById("p").value;const r=await fetch("/panel/api",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify(Object.assign({pass:P},b))});if(r.status==403){alert("Ghalat password");throw 0}try{localStorage.setItem("su_p",P)}catch(e){}return r.json()}
+function esc(s){return String(s==null?"":s).replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]))}
+async function load(){const d=await api({action:"list"});
+ document.getElementById("cfg").innerHTML='<div class="u"><b>Naye users ka plan:</b> <select id="dp">'+PL.map(x=>'<option'+(x==d.cfg.defaultPlan?' selected':'')+'>'+x+'</option>').join("")+'</select> <button onclick="saveCfg()">Save</button><div class="m">Basic = sirf chat. Pro = chat, Live, tools, PDF, kuch apps. Full = sab kuch.</div></div>';
+ document.getElementById("list").innerHTML=d.users.length?"":"Abhi koi user nahi.";
+ for(const u of d.users){const pf=u.features||null;const el=document.createElement("div");el.className="u";
+  el.innerHTML='<b>'+esc(u.name||"?")+'</b> <span class="m">'+esc(u.phone||"")+' | v'+esc(u.version||"")+' | '+esc((u.last||"").slice(0,16).replace("T"," "))+'</span><div class="m">ID: '+esc(u.id)+'</div>'+
+  '<div>Plan: <select class="pl">'+PL.map(x=>'<option'+(x==u.plan?' selected':'')+'>'+x+'</option>').join("")+'</select> <label class="f"><input type="checkbox" class="bl"'+(u.blocked?' checked':'')+'> Block</label></div>'+
+  '<div class="m">Features (khaali chhorein to plan wale):</div><div>'+F.map(f=>'<label class="f"><input type="checkbox" class="ft" value="'+f+'"'+(pf&&pf.includes(f)?' checked':'')+'> '+N[f]+'</label>').join("")+'</div>'+
+  '<div>Apps (comma se, * = sab): <input class="ap" style="width:95%" value="'+esc(u.apps==null?"":u.apps)+'" placeholder="plan wali"></div>'+
+  '<div>Roz ke sawal: <input class="ch" style="width:80px" value="'+esc(u.chat==null?"":u.chat)+'" placeholder="plan"> Live minute: <input class="lv" style="width:80px" value="'+esc(u.live==null?"":u.live)+'" placeholder="plan"></div>'+
+  '<div style="margin-top:8px"><button class="sv">Save</button> <button class="dl" style="background:#b91c1c">Delete</button></div>';
+  el.querySelector(".sv").onclick=async()=>{const ft=[...el.querySelectorAll(".ft:checked")].map(x=>x.value);const num=v=>v.trim()===""?null:Number(v);
+   await api({action:"set",id:u.id,data:{plan:el.querySelector(".pl").value,blocked:el.querySelector(".bl").checked,features:ft.length?ft:null,apps:el.querySelector(".ap").value.trim()===""?null:el.querySelector(".ap").value.trim(),chat:num(el.querySelector(".ch").value),live:num(el.querySelector(".lv").value)}});alert("Saved")};
+  el.querySelector(".dl").onclick=async()=>{if(confirm("Delete "+u.id+"?")){await api({action:"del",id:u.id});load()}};
+  document.getElementById("list").appendChild(el)}}
+async function saveCfg(){await api({action:"cfg",defaultPlan:document.getElementById("dp").value});alert("Saved")}
+</script></body></html>`;
+
+async function panelApi(req, env) {
+  const b = await req.json().catch(() => ({}));
+  if (!env.ADMIN_PASS || b.pass !== env.ADMIN_PASS) return new Response("no", { status: 403 });
+  if (!env.KV) return Response.json({ cfg: {}, users: [], error: "KV binding missing" });
+  if (b.action === "list") {
+    const cfg = JSON.parse((await env.KV.get("cfg")) || "{}");
+    const users = [];
+    let cur;
+    do {
+      const l = await env.KV.list({ prefix: "u:", cursor: cur });
+      for (const k of l.keys) {
+        const u = JSON.parse((await env.KV.get(k.name)) || "{}");
+        u.id = k.name.slice(2);
+        users.push(u);
+      }
+      cur = l.list_complete ? null : l.cursor;
+    } while (cur);
+    users.sort((a, c) => (c.last || "").localeCompare(a.last || ""));
+    return Response.json({ cfg, users });
+  }
+  if (b.action === "set" && b.id) {
+    const u = (await getUser(env, b.id)) || {};
+    Object.assign(u, b.data || {});
+    await env.KV.put("u:" + b.id, JSON.stringify(u));
+    return Response.json({ ok: true });
+  }
+  if (b.action === "del" && b.id) { await env.KV.delete("u:" + b.id); return Response.json({ ok: true }); }
+  if (b.action === "cfg") {
+    await env.KV.put("cfg", JSON.stringify({ defaultPlan: b.defaultPlan || "Full" }));
+    return Response.json({ ok: true });
+  }
+  return Response.json({ ok: false });
+}
+
 export default {
   async fetch(req, env) {
     const url = new URL(req.url);
     try {
+      if (url.pathname === "/panel") return new Response(PANEL, { headers: { "content-type": "text/html; charset=utf-8" } });
+      if (url.pathname === "/panel/api" && req.method === "POST") return panelApi(req, env);
+      if (url.pathname === "/perm") {
+        const q = url.searchParams;
+        const p = await permFor(env, q.get("id") || "", { name: q.get("name") || "", phone: q.get("phone") || "",
+                                                          version: q.get("v") || "" });
+        return Response.json(p, { headers: { "cache-control": "no-store" } });
+      }
       if (url.pathname === "/owner") {          // owner check for the app's hidden owner mode
         const p = url.searchParams.get("pass") || "";
         const ok = !!env.ADMIN_PASS && p === env.ADMIN_PASS;

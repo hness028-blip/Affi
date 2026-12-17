@@ -83,6 +83,8 @@ public class AffiDo {
     /** Runs one phone_action; returns a short result for Gemini. */
     public static String run(JSONObject a) {
         String k = s(a, "a").toLowerCase(Locale.ROOT);
+        if (!agentOn && !k.equals("open_app"))
+            return "Phone ke kaam (agent) aap ke plan mein nahi hain.";
         if ((k.equals("click") || k.equals("type") || k.equals("read_screen") || k.equals("tap_item")
                 || k.equals("app_search") || k.equals("scroll_down") || k.equals("scroll_up")
                 || k.equals("screenshot")) && isPrivate(AffiAccess.currentPkg())) return NO;
@@ -137,11 +139,28 @@ public class AffiDo {
         return x == null ? "" : x.toLowerCase(Locale.ROOT).replaceAll("[^a-z0-9\\u0600-\\u06ff\\u0900-\\u097f]", "");
     }
 
+    // owner's plan control (set from Python): which apps this user may open, and
+    // whether phone jobs (agent) are allowed at all. "*" = all apps.
+    public static volatile String allowApps = "*";
+    public static volatile boolean agentOn = true;
+
+    public static boolean appAllowed(String nameOrPkg) {
+        String al = allowApps == null ? "*" : allowApps.trim();
+        if (al.equals("*") || al.isEmpty()) return true;
+        String n = norm(nameOrPkg);
+        for (String w : al.split(",")) {
+            String x = norm(w);
+            if (!x.isEmpty() && (n.contains(x) || x.contains(n))) return true;
+        }
+        return false;
+    }
+
     public static String openApp(String name) {
         Context c = ctx();
         if (c == null) return "failed: no context";
         String want = norm(name);
         if (want.isEmpty()) return "app ka naam nahi mila";
+        if (!appAllowed(name)) return "Is app ki ijazat aap ke plan mein nahi hai.";
         PackageManager pm = c.getPackageManager();
         Intent main = new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER);
         List<ResolveInfo> all = pm.queryIntentActivities(main, 0);
