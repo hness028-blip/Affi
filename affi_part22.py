@@ -44,7 +44,10 @@ def _patch_wake():
         low = (text or "").strip().lower()
         for w in _START_WAKE:
             if low == w or low.startswith(w + " ") or low.startswith(w + ","):
-                return True, (text or "").strip()[len(w):].strip(" ,.!?")
+                rest = (text or "").strip()[len(w):].strip(" ,.!?")
+                if rest.lower().startswith("on "):      # "I feel on YouTube" = "AFFI open YouTube"
+                    rest = "open " + rest[3:]
+                return True, rest
         return found, rest
     p17.strip_wake = strip_wake
     p17._p22_patched = True
