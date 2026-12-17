@@ -18,7 +18,7 @@ import sys
 import time
 
 AWAKE_SECONDS = 480         # 8 minutes: how long AFFI stays awake after the last talk
-SILENCE_SECONDS = 1.0       # this much quiet after you speak = you are done
+SILENCE_SECONDS = 1.5       # this much quiet after you speak = you are done
 WAIT_MORE_SECONDS = 2.6     # if the sentence sounds unfinished, wait this long instead
 
 # If the last word means "more is coming" (aur, ke, ki, ko, mein, and, the ...),
