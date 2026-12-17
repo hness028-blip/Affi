@@ -7,6 +7,7 @@ import android.media.AudioTrack;
 import android.media.MediaRecorder;
 import android.media.audiofx.AcousticEchoCanceler;
 import android.media.audiofx.NoiseSuppressor;
+import android.media.audiofx.AutomaticGainControl;
 import android.util.Base64;
 
 import org.json.JSONArray;
@@ -38,6 +39,10 @@ public class AffiLive {
     private static volatile boolean running = false;
     private static volatile int session = 0;
     private static volatile int level = 0;
+    private static double noiseFloor = 300;
+    private static long lastVoice = 0;
+    public static volatile boolean gate = true;
+    public static void setGate(boolean on) { gate = on; }
     private static volatile long lastTalk = 0;
     private static AudioRecord rec;
     private static AudioTrack out;
@@ -242,6 +247,7 @@ public class AffiLive {
                     AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT, inBuf);
             try { if (AcousticEchoCanceler.isAvailable()) AcousticEchoCanceler.create(rec.getAudioSessionId()).setEnabled(true); } catch (Exception ignored) { }
             try { if (NoiseSuppressor.isAvailable()) NoiseSuppressor.create(rec.getAudioSessionId()).setEnabled(true); } catch (Exception ignored) { }
+            try { if (AutomaticGainControl.isAvailable()) AutomaticGainControl.create(rec.getAudioSessionId()).setEnabled(true); } catch (Exception ignored) { }
             rec.startRecording();
             micThread = new Thread(new Runnable() {
                 public void run() {
@@ -256,6 +262,14 @@ public class AffiLive {
                         }
                         level = (int) Math.sqrt(sum / Math.max(1, n / 2));
                         if (level > 900) lastTalk = System.currentTimeMillis();
+                        // noise gate: learn the room's background level, send steady
+                        // background noise as silence so Gemini only hears his voice
+                        if (level < noiseFloor * 2.5) noiseFloor = noiseFloor * 0.98 + level * 0.02;
+                        else noiseFloor = noiseFloor * 0.999 + level * 0.001;
+                        if (noiseFloor < 60) noiseFloor = 60;
+                        long now = System.currentTimeMillis();
+                        if (level > noiseFloor * 2.2 + 250) lastVoice = now;
+                        if (gate && now - lastVoice > 600) java.util.Arrays.fill(buf, 0, n, (byte) 0);
                         try {
                             String b64 = Base64.encodeToString(buf, 0, n, Base64.NO_WRAP);
                             JSONObject msg = new JSONObject().put("realtimeInput", new JSONObject()

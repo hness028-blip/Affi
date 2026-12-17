@@ -178,19 +178,20 @@ public class AffiDo {
 
     // ---------------- search ----------------
     private static String youtube(String q) {
-        Intent it = new Intent(Intent.ACTION_SEARCH);
+        // results page inside the YouTube app (ACTION_SEARCH often opens only the home page)
+        Intent it = new Intent(Intent.ACTION_VIEW,
+                Uri.parse("https://www.youtube.com/results?search_query=" + Uri.encode(q)));
         it.setPackage("com.google.android.youtube");
-        it.putExtra(SearchManager.QUERY, q);
-        it.putExtra("query", q);
         if (start(it)) return "YouTube par search kiya: " + q;
         return url("https://www.youtube.com/results?search_query=" + Uri.encode(q));
     }
 
     private static String web(String q) {
+        if (url("https://www.google.com/search?q=" + Uri.encode(q)).equals("opened"))
+            return "Google par search kiya: " + q;
         Intent it = new Intent(Intent.ACTION_WEB_SEARCH);
         it.putExtra(SearchManager.QUERY, q);
-        if (start(it)) return "Google par search kiya: " + q;
-        return url("https://www.google.com/search?q=" + Uri.encode(q));
+        return start(it) ? "Google par search kiya: " + q : "search nahi khula";
     }
 
     private static String maps(String q) {
@@ -205,7 +206,7 @@ public class AffiDo {
     /** Search inside whatever app is on screen: tap its search, type, enter. */
     private static String appSearch(String q) {
         if (AffiAccess.instance == null) return "Accessibility (AFFI) on nahi hai";
-        AffiAccess.run("click:Search\nwait:700\ntype:" + q + "\nwait:300\nenter");
+        AffiAccess.run("click:Search\nwait:900\ntype:" + q + "\nwait:400\nenter");
         return "search kar diya: " + q;
     }
 

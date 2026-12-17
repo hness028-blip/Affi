@@ -3,6 +3,9 @@ package org.affi.access;
 import android.media.AudioFormat;
 import android.media.AudioRecord;
 import android.media.MediaRecorder;
+import android.media.audiofx.AcousticEchoCanceler;
+import android.media.audiofx.AutomaticGainControl;
+import android.media.audiofx.NoiseSuppressor;
 
 import java.io.FileOutputStream;
 import java.io.ByteArrayOutputStream;
@@ -72,6 +75,9 @@ public class AffiRec {
                 st = "error";
                 return;
             }
+            try { if (NoiseSuppressor.isAvailable()) NoiseSuppressor.create(ar.getAudioSessionId()).setEnabled(true); } catch (Exception ignored) { }
+            try { if (AcousticEchoCanceler.isAvailable()) AcousticEchoCanceler.create(ar.getAudioSessionId()).setEnabled(true); } catch (Exception ignored) { }
+            try { if (AutomaticGainControl.isAvailable()) AutomaticGainControl.create(ar.getAudioSessionId()).setEnabled(true); } catch (Exception ignored) { }
             ar.startRecording();
             short[] frame = new short[RATE / 50];            // 20 ms
             ByteArrayOutputStream pcm = new ByteArrayOutputStream();

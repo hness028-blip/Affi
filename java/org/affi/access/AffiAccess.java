@@ -236,6 +236,7 @@ public class AffiAccess extends AccessibilityService {
             found = new ArrayList<>();
             findByDesc(root, text.toLowerCase(), found, 0);
         }
+        if (found.isEmpty()) findById(root, text.toLowerCase().replace(" ", "_"), found, 0);
         for (AccessibilityNodeInfo n : found) {
             AccessibilityNodeInfo c = n;
             while (c != null && !c.isClickable()) c = c.getParent();
@@ -249,6 +250,13 @@ public class AffiAccess extends AccessibilityService {
         CharSequence d = n.getContentDescription();
         if (d != null && d.toString().toLowerCase().contains(want)) out.add(n);
         for (int i = 0; i < n.getChildCount(); i++) findByDesc(n.getChild(i), want, out, depth + 1);
+    }
+
+    private void findById(AccessibilityNodeInfo n, String want, List<AccessibilityNodeInfo> out, int depth) {
+        if (n == null || depth > 40) return;
+        String id = n.getViewIdResourceName();
+        if (id != null && id.toLowerCase().contains(want)) out.add(n);
+        for (int i = 0; i < n.getChildCount(); i++) findById(n.getChild(i), want, out, depth + 1);
     }
 
     private AccessibilityNodeInfo findEditable(AccessibilityNodeInfo n, int depth) {
