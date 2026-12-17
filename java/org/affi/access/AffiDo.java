@@ -59,9 +59,28 @@ public class AffiDo {
         return "done";
     }
 
+    // banking / money / password apps: AFFI keeps away from these
+    private static final String[] PRIVATE = {"bank", "pay", "wallet", "jazzcash", "easypaisa",
+            "sadapay", "nayapay", "upaisa", "hbl", "meezan", "alfalah", "ubl", "mcb", "konnect",
+            "finja", "binance", "crypto", "trust", "metamask", "password", "authenticator",
+            "lastpass", "bitwarden", "1password", "keepass", "vault", "paypal", "wise", "payoneer",
+            "paytm", "phonepe", "gpay", "com.google.android.apps.nbu.paisa"};
+
+    public static boolean isPrivate(String pkgOrName) {
+        String p = pkgOrName == null ? "" : pkgOrName.toLowerCase(Locale.ROOT);
+        if (p.isEmpty()) return false;
+        for (String w : PRIVATE) if (p.contains(w)) return true;
+        return false;
+    }
+
+    private static final String NO = "Ye banking/password app hai - is mein AFFI kuch nahi karti.";
+
     /** Runs one phone_action; returns a short result for Gemini. */
     public static String run(JSONObject a) {
         String k = s(a, "a").toLowerCase(Locale.ROOT);
+        if ((k.equals("click") || k.equals("type") || k.equals("read_screen") || k.equals("tap_item")
+                || k.equals("app_search") || k.equals("scroll_down") || k.equals("scroll_up")
+                || k.equals("screenshot")) && isPrivate(AffiAccess.currentPkg())) return NO;
         try {
             switch (k) {
                 case "open_app": return openApp(s(a, "name"));
@@ -79,6 +98,11 @@ public class AffiDo {
                 case "read_screen": {
                     String t = AffiAccess.screenText();
                     return t.isEmpty() ? "screen nahi parh saki (Accessibility on karein)" : t;
+                }
+                case "tap_item": case "open_item": {
+                    if (AffiAccess.instance == null) return "Accessibility (AFFI) on nahi hai";
+                    final int n = Math.max(1, a.optInt("count", a.optInt("n", 1)));
+                    return AffiAccess.tapItem(n) ? "item " + n + " khol diya" : "item " + n + " screen par nahi mila";
                 }
                 case "app_search": return appSearch(s(a, "q").isEmpty() ? s(a, "text") : s(a, "q"));
                 case "youtube": return youtube(s(a, "q"));
@@ -129,6 +153,7 @@ public class AffiDo {
             if (sc > bestScore) { bestScore = sc; best = r; }
         }
         if (best == null || bestScore < 30) return "'" + name + "' naam ki app phone mein nahi mili";
+        if (isPrivate(best.activityInfo.packageName) || isPrivate(String.valueOf(best.loadLabel(pm)))) return NO;
         Intent it = new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER);
         it.setComponent(new ComponentName(best.activityInfo.packageName, best.activityInfo.name));
         it.addFlags(Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED);

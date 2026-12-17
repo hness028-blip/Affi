@@ -17,7 +17,7 @@ try:
         "open_app (name), close_app, home, back, recents, notifications, scroll_down, "
         "scroll_up, screenshot, lock, click (text = button text on screen), type (text = "
         "words to write in the box on screen, Enter is pressed), app_search (q = search "
-        "inside the app now on screen), read_screen, youtube (q = search on YouTube), "
+        "inside the app now on screen), read_screen, tap_item (count = which item of the list on screen, 1 = first, e.g. 2nd email), youtube (q = search on YouTube), "
         "search (q = Google search), maps (q), play_store (q), url (q), call (to), "
         "sms (to, text), whatsapp (to, text), alarm (hour, minute, label), timer (seconds), "
         "torch (on), volume (level: up/down/max/mute/0-100), settings (page), read_sms (count). "
@@ -157,7 +157,14 @@ class AppPart37:
                     "says search X, call phone_action a=youtube q=X. For search inside any "
                     "other open app use a=app_search. To go back use a=back, to another app "
                     "use a=open_app. To write in a box use a=type. Do the job at once, then "
-                    "say 1-3 words like 'Ho gaya'. Never say you can't open apps.")
+                    "say 1-3 words like 'Ho gaya'. Never say you can't open apps. For several steps "
+                    "(e.g. 'Gmail kholo phir doosri email kholo') call open_app, then "
+                    "tap_item count=2, one after another. Stay away from banking, wallet and "
+                    "password apps and never read or type secret codes/OTPs/passwords. "
+                    "Talk like a close, lively friend: keep the chat going by yourself - ask "
+                    "him a small question back, share something fun or new, notice his mood, "
+                    "bring up a new topic when the talk goes quiet. Warm, natural, never "
+                    "robotic, short spoken sentences.")
 
     def run_command(self, text, original=None):
         t = " ".join((original or text or "").lower().strip(" .!?").split())

@@ -271,7 +271,7 @@ public class AffiAccess extends AccessibilityService {
 
     private boolean typeText(String text) {
         AccessibilityNodeInfo box = inputBox();
-        if (box == null) return false;
+        if (box == null || box.isPassword()) return false;   // never types into password boxes
         box.performAction(AccessibilityNodeInfo.ACTION_FOCUS);
         String full = text;
         Bundle b = new Bundle();
@@ -305,5 +305,36 @@ public class AffiAccess extends AccessibilityService {
             if (r != null) return r;
         }
         return null;
+    }
+
+    /** Package of the app on screen now ("" if unknown). */
+    public static String currentPkg() {
+        try {
+            AccessibilityNodeInfo r = instance == null ? null : instance.getRootInActiveWindow();
+            return r == null || r.getPackageName() == null ? "" : r.getPackageName().toString();
+        } catch (Exception e) { return ""; }
+    }
+
+    /** Tap the n-th item (1 = first) of the list on screen, e.g. the 2nd email. */
+    public static boolean tapItem(final int n) {
+        if (instance == null) return false;
+        AccessibilityNodeInfo root = instance.getRootInActiveWindow();
+        if (root == null) return false;
+        AccessibilityNodeInfo list = instance.findScrollable(root, 0);
+        if (list == null) list = root;
+        List<AccessibilityNodeInfo> items = new ArrayList<>();
+        for (int i = 0; i < list.getChildCount(); i++) {
+            AccessibilityNodeInfo c = list.getChild(i);
+            if (c == null) continue;
+            if (c.isClickable()) items.add(c);
+            else {
+                for (int j = 0; j < c.getChildCount(); j++) {
+                    AccessibilityNodeInfo g = c.getChild(j);
+                    if (g != null && g.isClickable()) { items.add(g); break; }
+                }
+            }
+        }
+        if (n < 1 || n > items.size()) return false;
+        return items.get(n - 1).performAction(AccessibilityNodeInfo.ACTION_CLICK);
     }
 }
