@@ -245,6 +245,11 @@ class AppPart33:
         add("Aapka naam", lambda: s.get("name", "Aftab"), lambda: self._p33_name(refresh_all))
         add("Gemini key", lambda: self.mask(getattr(self, "own_key", self.get_key)()),
             lambda: (sheet.dismiss(), self.open_key_sheet()))
+        add("GitHub token (optional)",
+            lambda: self.mask(s.get("gh_token", "")) if s.get("gh_token") else "(khaali - public repos)",
+            lambda: self._ask_text("GitHub token", "ghp_... (private repos / zyada limit)",
+                                   lambda v: (s.__setitem__("gh_token", v.strip()),
+                                              self.save_settings(), refresh_all())))
         add("Yaadein", lambda: "%d baatein" % len(getattr(self, "memories", [])),
             lambda: self._p33_memory(refresh_all))
         add("Chat history mitao", lambda: "%d lines" % len(getattr(self, "history", [])),

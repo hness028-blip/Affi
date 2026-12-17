@@ -194,6 +194,8 @@ public class AffiAccess extends AccessibilityService {
                 performGlobalAction(GLOBAL_ACTION_LOCK_SCREEN);
             } else if (s.equals("screenshot") && Build.VERSION.SDK_INT >= 28) {
                 performGlobalAction(GLOBAL_ACTION_TAKE_SCREENSHOT);
+            } else if (s.equals("termpaste")) {
+                lastResult = termPaste() ? "ok" : "no terminal";
             } else if (s.equals("scrolldown")) {
                 scroll(true);
             } else if (s.equals("scrollup")) {
@@ -285,6 +287,33 @@ public class AffiAccess extends AccessibilityService {
         Bundle b = new Bundle();
         b.putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, full);
         return box.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, b);
+    }
+
+    /** Termux: long-press its terminal and tap "Paste" (the command is on the clipboard). */
+    private boolean termPaste() {
+        AccessibilityNodeInfo root = getRootInActiveWindow();
+        if (root == null) return false;
+        AccessibilityNodeInfo t = findClass(root, "TerminalView", 0);
+        if (t == null) t = root.findFocus(AccessibilityNodeInfo.FOCUS_INPUT);
+        if (t == null) return false;
+        if (t.performAction(AccessibilityNodeInfo.ACTION_PASTE)) return true;
+        t.performAction(AccessibilityNodeInfo.ACTION_LONG_CLICK);
+        handler.postDelayed(new Runnable() {
+            @Override
+            public void run() { clickText("Paste"); }
+        }, 700);
+        return true;
+    }
+
+    private AccessibilityNodeInfo findClass(AccessibilityNodeInfo n, String cls, int depth) {
+        if (n == null || depth > 40) return null;
+        CharSequence c = n.getClassName();
+        if (c != null && c.toString().contains(cls)) return n;
+        for (int i = 0; i < n.getChildCount(); i++) {
+            AccessibilityNodeInfo r = findClass(n.getChild(i), cls, depth + 1);
+            if (r != null) return r;
+        }
+        return null;
     }
 
     private void pressEnter() {

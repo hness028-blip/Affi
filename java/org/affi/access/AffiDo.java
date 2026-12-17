@@ -1,6 +1,10 @@
 package org.affi.access;
 
+import android.app.PendingIntent;
 import android.app.SearchManager;
+import android.content.BroadcastReceiver;
+import android.content.IntentFilter;
+import android.os.Bundle;
 import android.content.ComponentName;
 import android.content.Context;
 import android.content.Intent;
@@ -21,6 +25,7 @@ import org.json.JSONObject;
 
 import java.util.List;
 import java.util.Locale;
+import java.util.concurrent.ConcurrentHashMap;
 
 /**
  * Phone jobs done straight from Java, so they work while AFFI is in the
@@ -287,33 +292,130 @@ public class AffiDo {
         return app + " mein " + to + " ko message bhej rahi hoon (kuch second)";
     }
 
-    /** Run a command in Termux (needs allow-external-apps=true in ~/.termux/termux.properties).
-     *  If Termux refuses, it opens Termux and puts the command on the clipboard. */
-    public static String termux(String cmd) {
+    // ---------------- Termux ----------------
+    private static final String RES_ACTION = "org.affi.access.TERMUX_RESULT";
+    private static final ConcurrentHashMap<String, String> results = new ConcurrentHashMap<>();
+    private static boolean receiverOn = false;
+    private static int nextId = 1000;
+
+    private static synchronized void ensureReceiver(Context c) {
+        if (receiverOn) return;
+        BroadcastReceiver r = new BroadcastReceiver() {
+            @Override
+            public void onReceive(Context cx, Intent in) {
+                String id = in.getStringExtra("affi_id");
+                Bundle b = in.getBundleExtra("result");
+                JSONObject o = new JSONObject();
+                try {
+                    if (b != null) {
+                        o.put("stdout", String.valueOf(b.getString("stdout", "")));
+                        o.put("stderr", String.valueOf(b.getString("stderr", "")));
+                        o.put("exit", b.getInt("exitCode", -1));
+                        o.put("err", b.getInt("err", 0));
+                        o.put("errmsg", String.valueOf(b.getString("errmsg", "")));
+                    } else {
+                        o.put("errmsg", "no result");
+                    }
+                } catch (Exception ignored) { }
+                if (id != null) results.put(id, o.toString());
+            }
+        };
+        Context a = c.getApplicationContext();
+        if (android.os.Build.VERSION.SDK_INT >= 33) a.registerReceiver(r, new IntentFilter(RES_ACTION), 4);
+        else a.registerReceiver(r, new IntentFilter(RES_ACTION));
+        receiverOn = true;
+    }
+
+    public static boolean termuxInstalled() {
+        try {
+            ctx().getPackageManager().getPackageInfo("com.termux", 0);
+            return true;
+        } catch (Exception e) {
+            return false;
+        }
+    }
+
+    public static boolean termuxPermission() {
+        try {
+            return ctx().checkSelfPermission("com.termux.permission.RUN_COMMAND")
+                    == PackageManager.PERMISSION_GRANTED;
+        } catch (Exception e) {
+            return false;
+        }
+    }
+
+    /** Run in the background; the output comes back later: poll termuxResult(id).
+     *  Returns the id, or "failed: ..." if Termux refused at once. */
+    public static String termuxBg(String cmd) {
         Context c = ctx();
         if (c == null) return "failed: no context";
+        if (!termuxInstalled()) return "failed: termux missing";
+        if (!termuxPermission()) return "failed: permission";
         try {
+            ensureReceiver(c);
+            String id = String.valueOf(nextId++);
+            Intent back = new Intent(RES_ACTION).setPackage(c.getPackageName()).putExtra("affi_id", id);
+            int fl = PendingIntent.FLAG_UPDATE_CURRENT | (android.os.Build.VERSION.SDK_INT >= 31 ? 33554432 : 0);
+            PendingIntent pi = PendingIntent.getBroadcast(c.getApplicationContext(), Integer.parseInt(id), back, fl);
             Intent it = new Intent();
             it.setClassName("com.termux", "com.termux.app.RunCommandService");
             it.setAction("com.termux.RUN_COMMAND");
             it.putExtra("com.termux.RUN_COMMAND_PATH", "/data/data/com.termux/files/usr/bin/bash");
             it.putExtra("com.termux.RUN_COMMAND_ARGUMENTS", new String[]{"-c", cmd});
             it.putExtra("com.termux.RUN_COMMAND_WORKDIR", "/data/data/com.termux/files/home");
-            it.putExtra("com.termux.RUN_COMMAND_BACKGROUND", false);
-            it.putExtra("com.termux.RUN_COMMAND_SESSION_ACTION", "0");
+            it.putExtra("com.termux.RUN_COMMAND_BACKGROUND", true);
+            it.putExtra("com.termux.RUN_COMMAND_PENDING_INTENT", pi);
             if (android.os.Build.VERSION.SDK_INT >= 26) c.startForegroundService(it); else c.startService(it);
-            return "Termux mein chala diya: " + cmd;
+            return id;
         } catch (Exception e) {
-            try {
-                android.content.ClipboardManager cm = (android.content.ClipboardManager) c.getSystemService(Context.CLIPBOARD_SERVICE);
-                cm.setPrimaryClip(android.content.ClipData.newPlainText("cmd", cmd));
-            } catch (Exception ignored) { }
-            Intent o = c.getPackageManager().getLaunchIntentForPackage("com.termux");
-            if (o == null) return "Termux phone mein nahi hai";
-            start(o);
-            return "Termux khola, command copy hai - paste karein. Pakka chalane ke liye Termux mein ek dafa: "
-                    + "echo allow-external-apps=true >> ~/.termux/termux.properties";
+            return "failed: " + e.getMessage();
         }
+    }
+
+    /** "" while still running, else JSON {stdout, stderr, exit, err, errmsg}. */
+    public static String termuxResult(String id) {
+        String r = results.remove(id);
+        return r == null ? "" : r;
+    }
+
+    /** Run a command in a visible Termux window. If Termux refuses (no permission /
+     *  allow-external-apps off) it opens Termux and pastes the command by itself. */
+    public static String termux(String cmd) {
+        Context c = ctx();
+        if (c == null) return "failed: no context";
+        if (!termuxInstalled()) return "Termux phone mein nahi hai";
+        if (termuxPermission()) {
+            try {
+                Intent it = new Intent();
+                it.setClassName("com.termux", "com.termux.app.RunCommandService");
+                it.setAction("com.termux.RUN_COMMAND");
+                it.putExtra("com.termux.RUN_COMMAND_PATH", "/data/data/com.termux/files/usr/bin/bash");
+                it.putExtra("com.termux.RUN_COMMAND_ARGUMENTS", new String[]{"-c", cmd});
+                it.putExtra("com.termux.RUN_COMMAND_WORKDIR", "/data/data/com.termux/files/home");
+                it.putExtra("com.termux.RUN_COMMAND_BACKGROUND", false);
+                it.putExtra("com.termux.RUN_COMMAND_SESSION_ACTION", "0");
+                if (android.os.Build.VERSION.SDK_INT >= 26) c.startForegroundService(it); else c.startService(it);
+                return "Termux mein chala diya: " + cmd;
+            } catch (Exception ignored) { }
+        }
+        return termuxType(cmd);
+    }
+
+    /** Open Termux and paste the command into it (Accessibility). */
+    public static String termuxType(String cmd) {
+        Context c = ctx();
+        if (c == null) return "failed: no context";
+        try {
+            android.content.ClipboardManager cm = (android.content.ClipboardManager) c.getSystemService(Context.CLIPBOARD_SERVICE);
+            cm.setPrimaryClip(android.content.ClipData.newPlainText("cmd", cmd + "\n"));
+        } catch (Exception ignored) { }
+        Intent o = c.getPackageManager().getLaunchIntentForPackage("com.termux");
+        if (o == null) return "Termux phone mein nahi hai";
+        start(o);
+        if (AffiAccess.instance == null)
+            return "Termux khola, command copy hai - lamba daba kar Paste karein, phir Enter";
+        AffiAccess.run("wait:1800\ntermpaste");
+        return "Termux khol kar command paste kar di (agar na chale to Enter dabayein): " + cmd;
     }
 
     /** Write an email in Gmail (or any mail app) and press Send. */

@@ -219,16 +219,19 @@ class AppPart39:
         if not ANDROID:
             return "phone par hi chalega"
         try:
-            D = autoclass("org.affi.access.AffiDo")
-            res = str(D.termux(termux_script(lang, code)))
+            res = str(self.termux_go(termux_script(lang, code)))
         except Exception as e:
             res = "termux error: %s" % e
-        if res.startswith("Termux mein chala"):
+        if res.startswith(("Termux mein chala", "Termux khol kar")):
             self.say("%s code Termux mein chala diya, output wahan dekhiye." % lang.capitalize())
             return "%s code Termux mein chal raha hai" % lang
         self.say("Termux ne code nahi liya. Termux setup ke steps screen par hain.")
         self.show_text("Termux", res + "\n\n" + TERMUX_STEPS, copy=True)
         return res
+
+    def termux_go(self, cmd):
+        D = autoclass("org.affi.access.AffiDo")
+        return str(D.termux(cmd))
 
     def open_termux(self):
         if not ANDROID:
