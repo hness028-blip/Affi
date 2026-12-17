@@ -54,7 +54,11 @@ try:
         except Exception:
             pass
 
+    # Kivy's Clock finds a scheduled method again by its __name__, so the
+    # patched function must be reachable as both 'draw' and '_shiny_draw'
+    _shiny_draw.__name__ = "draw"
     _w.CoreRing.draw = _shiny_draw
+    _w.CoreRing._shiny_draw = _shiny_draw
 except Exception:
     pass
 
