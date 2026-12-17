@@ -8,6 +8,8 @@ on:
 jobs:
   build:
     runs-on: ubuntu-22.04
+    permissions:
+      contents: write
     steps:
       - name: Get code
         uses: actions/checkout@v4
@@ -55,6 +57,9 @@ jobs:
             echo "No AFFI_DEBUG_KEYSTORE secret yet - using a random key"
           fi
 
+      - name: Stamp build number (for the in-app update check)
+        run: echo "BUILD = ${{ github.run_number }}" > affi_build.py
+
       - name: Build APK
         run: yes | buildozer -v android debug
 
@@ -82,3 +87,15 @@ jobs:
         with:
           name: AFFI-apk
           path: bin/*.apk
+
+      - name: Publish update (AFFI checks this to update itself)
+        env:
+          GH_TOKEN: ${{ github.token }}
+          NOTES: ${{ github.event.head_commit.message }}
+        run: |
+          cp "$(ls bin/*.apk | head -1)" AFFI.apk
+          echo "${{ github.run_number }}" > version.txt
+          gh release create "build-${{ github.run_number }}" AFFI.apk version.txt \
+            --repo "${{ github.repository }}" --latest \
+            --title "AFFI build ${{ github.run_number }}" \
+            --notes "${NOTES:-new build}"

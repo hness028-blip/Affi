@@ -7,6 +7,8 @@
 #     After 8 minutes of nobody talking to her she goes back to sleep.
 #   - FAST answers: as soon as you stop talking (about 1 second of silence)
 #     she stops listening and answers - no more long listening.
+#     If your sentence sounds unfinished ("... aur", "... ke", "... and")
+#     she waits a little longer so you can finish.
 #   - "AFFI" is found in many more spellings the mic writes (Urdu, Hindi, English).
 #   - "open Brave", "can you open brave", "brave kholo" open the app straight away.
 from affi_base import *  # noqa
@@ -17,6 +19,30 @@ import time
 
 AWAKE_SECONDS = 480         # 8 minutes: how long AFFI stays awake after the last talk
 SILENCE_SECONDS = 1.0       # this much quiet after you speak = you are done
+WAIT_MORE_SECONDS = 2.6     # if the sentence sounds unfinished, wait this long instead
+
+# If the last word means "more is coming" (aur, ke, ki, ko, mein, and, the ...),
+# AFFI lets you keep talking instead of answering half a sentence.
+_NOT_DONE_WORDS = {
+    "aur", "or", "ya", "ke", "ki", "ka", "ko", "kay", "mein", "main", "me", "se", "par", "pe",
+    "lekin", "magar", "phir", "to", "toh", "ke liye", "jo", "jab", "agar", "kyunke",
+    "kyun", "matlab", "yaani", "jaise", "wo", "woh", "ye", "yeh", "mera", "meri", "mere",
+    "and", "the", "a", "an", "of", "for", "with", "to", "in", "on", "at", "but", "so",
+    "because", "my", "your", "is", "are", "can", "please", "um", "uh", "hmm", "like",
+    "اور", "یا", "کے", "کی", "کا", "کو", "میں", "سے", "پر", "پہ", "لیکن", "مگر", "پھر",
+    "تو", "جو", "جب", "اگر", "کیونکہ", "مطلب", "یعنی", "جیسے", "وہ", "یہ", "میرا", "میری",
+    "میرے", "ذرا",
+    "और", "या", "के", "की", "का", "को", "में", "से", "पर", "लेकिन", "मगर", "फिर", "तो",
+}
+
+
+def sounds_unfinished(text):
+    words = (text or "").lower().strip(" .,!?،").split()
+    if not words:
+        return True
+    if len(words) == 1 and len(words[0]) <= 2:
+        return True
+    return words[-1] in _NOT_DONE_WORDS
 
 # ---------- more ways the mic writes "AFFI" ----------
 _MORE_WAKE = ("affie", "afie", "affee", "aafi", "aafee", "afee", "effie", "effy",
@@ -159,7 +185,8 @@ def quick_open_name(text):
         m = rx.match(t)
         if m:
             name = m.group(1).strip()
-            if name and len(name) <= 30 and name not in _NOT_APPS:
+            if name and len(name) <= 30 and name not in _NOT_APPS and \
+                    not name.startswith("agent"):
                 return name
     return None
 
@@ -221,7 +248,8 @@ class AppPart19:
             self.heard_lbl.text = "> " + text
         except Exception:
             pass
-        Clock.schedule_once(lambda dt: self._p19_check_done(stamp), SILENCE_SECONDS)
+        wait = WAIT_MORE_SECONDS if sounds_unfinished(text) else SILENCE_SECONDS
+        Clock.schedule_once(lambda dt: self._p19_check_done(stamp), wait)
 
     def _p19_check_done(self, stamp):
         # nothing new was said for SILENCE_SECONDS: you are done, answer now
