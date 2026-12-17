@@ -152,9 +152,10 @@ class AppPart5:
         intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
         intent.putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL,
                         RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
-        intent.putExtra(RecognizerIntent.EXTRA_LANGUAGE, self.settings.get("lang", "en-IN"))
+        intent.putExtra(RecognizerIntent.EXTRA_LANGUAGE, self.mic_lang()
+                        if hasattr(self, "mic_lang") else self.settings.get("lang", "en-IN"))
+        intent.putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 5)
         intent.putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, True)
-        intent.putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 1)
         self.recognizer.startListening(intent)
 
     MIC_ERRORS = {1: "network timeout", 2: "internet nahi", 3: "mic audio error",

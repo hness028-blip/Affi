@@ -101,8 +101,8 @@ class AppPart2:
 
         # language
         title("Sunne ki zabaan", "Mic aapki baat kis zabaan mein samjhe")
-        choice("lang", ["en-IN", "ur-PK", "hi-IN", "fa-IR", "en-US"],
-               ["Roman Urdu", "Urdu", "Hindi", "Farsi", "English"],
+        choice("lang", ["en-IN", "ur-PK", "hi-IN", "fa-IR", "en-US", "pa-IN", "ps-AF", "ar-SA"],
+               ["Roman Urdu", "Urdu", "Hindi", "Farsi", "English", "Punjabi", "Pashto", "Arabic"],
                after=lambda v: self.language_changed(v))
 
         # speed

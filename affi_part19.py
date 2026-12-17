@@ -135,12 +135,16 @@ if ANDROID:
         @java_method("(Landroid/os/Bundle;)V")
         def onResults(self, results):
             text = ""
+            alts = []
             try:
                 matches = results.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
                 if matches is not None and matches.size() > 0:
                     text = matches.get(0)
+                    for i in range(matches.size()):
+                        alts.append(str(matches.get(i)))
             except Exception:
                 pass
+            self.app._p23_alts = alts       # other ways the mic heard it (for "AFFI")
             Clock.schedule_once(lambda dt: self.app._p19_results(text))
 
         @java_method("(Landroid/os/Bundle;)V")
