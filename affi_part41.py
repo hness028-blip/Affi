@@ -141,6 +141,16 @@ class AppPart41:
         root.clear_widgets()
         root.spacing = dp(6)
         root.padding = (dp(12), dp(8), dp(12), dp(4))
+        # only ONE mic: the top-bar mic goes, the bottom one does the call
+        try:
+            tm = getattr(self, "mic_btn", None)
+            holder = tm.parent if tm is not None else None
+            if holder is not None and holder.parent is top:
+                top.remove_widget(holder)
+            elif tm is not None and tm.parent is top:
+                top.remove_widget(tm)
+        except Exception:
+            pass
         root.add_widget(top)
         root.add_widget(stats)
         core.size_hint_y = 1
@@ -152,9 +162,9 @@ class AppPart41:
         root.add_widget(typebar)
         root.add_widget(secs)
         if bottom is not None:
-            bottom.height = dp(78)
+            bottom.height = dp(66)
             try:
-                self.big_mic.size = (dp(68), dp(68))
+                self.big_mic.size = (dp(58), dp(58))
             except Exception:
                 pass
             root.add_widget(bottom)

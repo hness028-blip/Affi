@@ -211,7 +211,7 @@ public class AffiDo {
     /** Search inside whatever app is on screen: tap its search, type, enter. */
     private static String appSearch(String q) {
         if (AffiAccess.instance == null) return "Accessibility (AFFI) on nahi hai";
-        AffiAccess.run("click:Search\nwait:900\ntype:" + q + "\nwait:400\nenter");
+        AffiAccess.run("click:Search\nwait:500\ntype:" + q + "\nwait:200\nenter");
         return "search kar diya: " + q;
     }
 
@@ -273,7 +273,7 @@ public class AffiDo {
         if (n.startsWith("0")) n = "92" + n.substring(1);
         boolean ok = url("https://wa.me/" + n + "?text=" + Uri.encode(text)).equals("opened");
         if (ok && !text.isEmpty() && AffiAccess.instance != null)
-            AffiAccess.run("wait:2500\nclick:Send");
+            AffiAccess.run("wait:600\nclick:Send");
         return ok ? "WhatsApp message: " + to : "WhatsApp nahi khula";
     }
 
@@ -286,9 +286,9 @@ public class AffiDo {
         if (AffiAccess.instance == null) return "Accessibility (AFFI) on nahi hai";
         String r = openApp(app);
         if (!r.startsWith("opened")) return r;
-        AffiAccess.run("wait:2500\nclick:Search\nwait:900\ntype:" + to.replace("\n", " ")
-                + "\nwait:1800\nclick:" + to + "\nwait:2000\ntype:" + text.replace("\n", " ")
-                + "\nwait:500\nclick:Send");
+        AffiAccess.run("wait:700\nclick:Search\nwait:500\ntype:" + to.replace("\n", " ")
+                + "\nwait:900\nclick:" + to + "\nwait:900\ntype:" + text.replace("\n", " ")
+                + "\nwait:300\nclick:Send");
         return app + " mein " + to + " ko message bhej rahi hoon (kuch second)";
     }
 
@@ -414,7 +414,7 @@ public class AffiDo {
         start(o);
         if (AffiAccess.instance == null)
             return "Termux khola, command copy hai - lamba daba kar Paste karein, phir Enter";
-        AffiAccess.run("wait:1800\ntermpaste");
+        AffiAccess.run("wait:1300\ntermpaste");
         return "Termux khol kar command paste kar di (agar na chale to Enter dabayein): " + cmd;
     }
 
@@ -428,7 +428,7 @@ public class AffiDo {
         boolean ok = start(gm) || start(it);
         if (!ok) return "mail app nahi khuli";
         if (send && AffiAccess.instance != null) {
-            AffiAccess.run("wait:3000\nclick:Send");
+            AffiAccess.run("wait:900\nclick:Send");
             return "email likh kar bhej di: " + to;
         }
         return "email likh di, Send dabana baqi hai";

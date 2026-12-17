@@ -219,6 +219,8 @@ class AppPart33:
             flip("ear", True, "background on", "background band"), toggle=True)
         add("Gemini kaan (behtar sunna)", lambda: s.get("gemini_ear", True),
             flip("gemini_ear", True, "gemini kaan on", "gemini kaan band"), toggle=True)
+        add("Termux: install/output screen par dikhao", lambda: s.get("tx_show", False),
+            flip("tx_show", False), toggle=True)
         add("Floating bubble", lambda: s.get("bubble", True),
             flip("bubble", True, "bubble on", "bubble band"), toggle=True)
 

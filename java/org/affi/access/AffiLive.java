@@ -14,6 +14,7 @@ import org.json.JSONArray;
 import org.json.JSONObject;
 
 import java.util.concurrent.ConcurrentLinkedQueue;
+import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.TimeUnit;
 
 import okhttp3.OkHttpClient;
@@ -46,7 +47,8 @@ public class AffiLive {
     private static volatile long lastTalk = 0;
     private static AudioRecord rec;
     private static AudioTrack out;
-    private static Thread micThread;
+    private static Thread micThread, playThread;
+    private static final LinkedBlockingQueue<byte[]> playQ = new LinkedBlockingQueue<byte[]>();
     private static final StringBuilder heard = new StringBuilder();
     private static final StringBuilder said = new StringBuilder();
     private static final ConcurrentLinkedQueue<String> toolCalls = new ConcurrentLinkedQueue<String>();
@@ -103,20 +105,35 @@ public class AffiLive {
         else sendToolResult(id, name, "AFFI background mein hai - ye tool AFFI screen kholne par chalega");
     }
 
+    // saved so a dropped call can come back by itself (same conversation)
+    private static String cKey, cModel, cVoice, cSys, cTools;
+    private static volatile String resumeHandle = null;
+    private static volatile int retries = 0;
+    private static final android.os.Handler bg = new android.os.Handler(android.os.Looper.getMainLooper());
+
     public static synchronized void start(String key, String model, String voice,
                                           String systemText, String toolsJson) {
         stop();
+        cKey = key; cModel = model; cVoice = voice; cSys = systemText; cTools = toolsJson;
+        resumeHandle = null;
+        retries = 0;
         error = "";
-        st = "connecting";
         running = true;
         lastTalk = System.currentTimeMillis();
+        connect();
+    }
+
+    private static synchronized void connect() {
+        if (!running) return;
+        st = "connecting";
         if (http == null) {
             http = new OkHttpClient.Builder().readTimeout(0, TimeUnit.MILLISECONDS)
-                    .pingInterval(20, TimeUnit.SECONDS).build();
+                    .connectTimeout(10, TimeUnit.SECONDS)
+                    .pingInterval(15, TimeUnit.SECONDS).build();
         }
         String url = "wss://generativelanguage.googleapis.com/ws/"
-                + "google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContent?key=" + key;
-        final String setup = buildSetup(model, voice, systemText, toolsJson);
+                + "google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContent?key=" + cKey;
+        final String setup = buildSetup(cModel, cVoice, cSys, cTools);
         final int sid = ++session;
         ws = http.newWebSocket(new Request.Builder().url(url).build(), new WebSocketListener() {
             @Override public void onOpen(WebSocket s, Response r) { s.send(setup); }
@@ -124,15 +141,49 @@ public class AffiLive {
             @Override public void onMessage(WebSocket s, okio.ByteString b) { if (sid == session) handle(b.utf8()); }
             @Override public void onFailure(WebSocket s, Throwable t, Response r) {
                 if (sid != session) return;
-                error = String.valueOf(t.getMessage());
-                if (r != null) error = "http " + r.code() + " " + error;
-                st = "error";
-                cleanupAudio();
+                String e = String.valueOf(t.getMessage());
+                if (r != null) e = "http " + r.code() + " " + e;
+                dropped(e, r != null && (r.code() == 400 || r.code() == 401 || r.code() == 403));
+            }
+            @Override public void onClosing(WebSocket s, int code, String reason) {
+                if (sid != session) return;
+                try { s.close(1000, null); } catch (Exception ignored) { }
             }
             @Override public void onClosed(WebSocket s, int code, String reason) {
                 if (sid != session) return;
-                if (running) { error = "closed " + code + " " + reason; st = "error"; }
-                cleanupAudio();
+                // 1007/1008 = setup refused (bad key / bad config): don't loop
+                dropped("closed " + code + " " + reason, code == 1007 || code == 1008);
+            }
+        });
+    }
+
+    /** The call dropped: come back by itself (with the same conversation) unless it's fatal. */
+    private static void dropped(String why, boolean fatal) {
+        if (!running) return;
+        ws = null;
+        if (fatal || retries >= 8) {
+            error = why;
+            st = "error";
+            cleanupAudio();
+            return;
+        }
+        retries++;
+        st = "connecting";                    // Python sees a normal "connecting", not an error
+        long wait = Math.min(8000, 300L * (1L << Math.min(retries, 5)));
+        bg.postDelayed(new Runnable() {
+            public void run() { connect(); }
+        }, wait);
+    }
+
+    /** Gemini says the session will end soon: open a new one now, carry on talking. */
+    private static void renew() {
+        final WebSocket old = ws;
+        session++;                              // old socket's messages are ignored now
+        ws = null;
+        bg.post(new Runnable() {
+            public void run() {
+                connect();
+                try { if (old != null) old.close(1000, "renew"); } catch (Exception ignored) { }
             }
         });
     }
@@ -146,20 +197,28 @@ public class AffiLive {
             JSONObject setup = new JSONObject();
             setup.put("model", model.startsWith("models/") ? model : "models/" + model);
             setup.put("generationConfig", gen);
+            String sys = systemText + " He talks slowly and mixes Urdu, Punjabi and English: "
+                    + "wait for him to finish, understand the meaning even if words are unclear, and "
+                    + "ask him to repeat only when you really could not understand. Do phone jobs "
+                    + "at once with the tools, no confirmation questions.";
             setup.put("systemInstruction", new JSONObject().put("parts",
-                    new JSONArray().put(new JSONObject().put("text", systemText))));
+                    new JSONArray().put(new JSONObject().put("text", sys))));
             if (advanced) {
+                // he speaks slowly: catch soft starts, don't cut him in a short pause (~0.8 s)
                 JSONObject aad = new JSONObject()
                         .put("startOfSpeechSensitivity", sensitivity >= 1 ? "START_SENSITIVITY_HIGH" : "START_SENSITIVITY_LOW")
-                        .put("endOfSpeechSensitivity", sensitivity >= 2 ? "END_SENSITIVITY_HIGH" : "END_SENSITIVITY_LOW")
-                        .put("prefixPaddingMs", 120)
-                        .put("silenceDurationMs", silenceMs);
+                        .put("endOfSpeechSensitivity", "END_SENSITIVITY_LOW")
+                        .put("prefixPaddingMs", 200)
+                        .put("silenceDurationMs", Math.max(700, Math.min(1000, silenceMs)));
                 setup.put("realtimeInputConfig", new JSONObject()
                         .put("automaticActivityDetection", aad)
                         .put("activityHandling", "START_OF_ACTIVITY_INTERRUPTS"));
                 setup.put("contextWindowCompression", new JSONObject()
                         .put("slidingWindow", new JSONObject()));
             }
+            JSONObject res = new JSONObject();
+            if (resumeHandle != null) res.put("handle", resumeHandle);
+            setup.put("sessionResumption", res);
             setup.put("inputAudioTranscription", new JSONObject());
             setup.put("outputAudioTranscription", new JSONObject());
             if (toolsJson != null && toolsJson.length() > 2) setup.put("tools", new JSONArray(toolsJson));
@@ -174,7 +233,18 @@ public class AffiLive {
             JSONObject m = new JSONObject(text);
             if (m.has("setupComplete")) {
                 st = "live";
-                startAudio();
+                retries = 0;
+                if (rec == null || out == null) startAudio();   // a reconnect keeps the same audio
+                return;
+            }
+            JSONObject ru = m.optJSONObject("sessionResumptionUpdate");
+            if (ru != null) {
+                if (ru.optBoolean("resumable", true) && ru.optString("newHandle", "").length() > 0)
+                    resumeHandle = ru.optString("newHandle");
+                return;
+            }
+            if (m.has("goAway")) {
+                renew();
                 return;
             }
             if (m.has("toolCall")) {
@@ -185,6 +255,7 @@ public class AffiLive {
             JSONObject sc = m.optJSONObject("serverContent");
             if (sc == null) return;
             if (sc.optBoolean("interrupted")) {
+                playQ.clear();
                 if (out != null) { try { out.pause(); out.flush(); out.play(); } catch (Exception ignored) { } }
             }
             JSONObject it = sc.optJSONObject("inputTranscription");
@@ -196,9 +267,9 @@ public class AffiLive {
                 JSONArray parts = turn.optJSONArray("parts");
                 if (parts != null) for (int i = 0; i < parts.length(); i++) {
                     JSONObject d = parts.getJSONObject(i).optJSONObject("inlineData");
-                    if (d != null && out != null) {
-                        byte[] pcm = Base64.decode(d.optString("data"), Base64.DEFAULT);
-                        out.write(pcm, 0, pcm.length);
+                    if (d != null) {
+                        // never write on the network thread: the player thread plays it
+                        playQ.offer(Base64.decode(d.optString("data"), Base64.DEFAULT));
                         lastTalk = System.currentTimeMillis();
                     }
                 }
@@ -239,8 +310,21 @@ public class AffiLive {
                     new AudioFormat.Builder().setSampleRate(24000)
                             .setEncoding(AudioFormat.ENCODING_PCM_16BIT)
                             .setChannelMask(AudioFormat.CHANNEL_OUT_MONO).build(),
-                    Math.max(outBuf, 24000), AudioTrack.MODE_STREAM, 0);
+                    Math.max(outBuf * 4, 48000), AudioTrack.MODE_STREAM, 0);   // ~0.5 s: no gaps
             out.play();
+            playQ.clear();
+            playThread = new Thread(new Runnable() {
+                public void run() {
+                    while (running) {
+                        try {
+                            byte[] pcm = playQ.poll(200, TimeUnit.MILLISECONDS);
+                            AudioTrack o = out;
+                            if (pcm != null && o != null) o.write(pcm, 0, pcm.length);
+                        } catch (Exception ignored) { }
+                    }
+                }
+            });
+            playThread.start();
             int inBuf = Math.max(AudioRecord.getMinBufferSize(16000, AudioFormat.CHANNEL_IN_MONO,
                     AudioFormat.ENCODING_PCM_16BIT), 6400);
             rec = new AudioRecord(MediaRecorder.AudioSource.VOICE_COMMUNICATION, 16000,
@@ -268,8 +352,8 @@ public class AffiLive {
                         else noiseFloor = noiseFloor * 0.999 + level * 0.001;
                         if (noiseFloor < 60) noiseFloor = 60;
                         long now = System.currentTimeMillis();
-                        if (level > noiseFloor * 2.2 + 250) lastVoice = now;
-                        if (gate && now - lastVoice > 600) java.util.Arrays.fill(buf, 0, n, (byte) 0);
+                        if (level > noiseFloor * 1.6 + 120) lastVoice = now;
+                        if (gate && now - lastVoice > 1500) java.util.Arrays.fill(buf, 0, n, (byte) 0);
                         try {
                             String b64 = Base64.encodeToString(buf, 0, n, Base64.NO_WRAP);
                             JSONObject msg = new JSONObject().put("realtimeInput", new JSONObject()
@@ -298,6 +382,8 @@ public class AffiLive {
     public static synchronized void stop() {
         session++;
         running = false;
+        bg.removeCallbacksAndMessages(null);
+        playQ.clear();
         try { if (ws != null) ws.close(1000, "bye"); } catch (Exception ignored) { }
         ws = null;
         cleanupAudio();

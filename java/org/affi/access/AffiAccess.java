@@ -167,6 +167,8 @@ public class AffiAccess extends AccessibilityService {
         return true;
     }
 
+    private int clickTries = 0;
+
     private void runFrom(final String[] list, final int i) {
         if (i >= list.length) return;
         String s = list[i].trim();
@@ -175,7 +177,21 @@ public class AffiAccess extends AccessibilityService {
             if (s.startsWith("wait:")) {
                 wait = Long.parseLong(s.substring(5).trim());
             } else if (s.startsWith("click:")) {
-                lastResult = clickText(s.substring(6).trim()) ? "ok" : "not found";
+                // event-driven: try again every 150 ms (up to 3 s) until the button shows up
+                if (clickText(s.substring(6).trim())) {
+                    lastResult = "ok";
+                    clickTries = 0;
+                } else if (clickTries++ < 20) {
+                    handler.postDelayed(new Runnable() {
+                        @Override
+                        public void run() { runFrom(list, i); }
+                    }, 150);
+                    return;
+                } else {
+                    lastResult = "not found";
+                    clickTries = 0;
+                }
+                wait = 250;
             } else if (s.startsWith("type:")) {
                 lastResult = typeText(s.substring(5)) ? "ok" : "no text box";
             } else if (s.equals("enter")) {
