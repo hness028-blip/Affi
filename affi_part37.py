@@ -72,7 +72,8 @@ class AppPart37:
             return
         try:
             from android.permissions import request_permissions
-            request_permissions(["android.permission." + p for p in ALL_PERMS])
+            request_permissions(["android.permission." + p for p in ALL_PERMS]
+                                + ["com.termux.permission.RUN_COMMAND"])
         except Exception as e:
             write_crash("p37 perms: %s" % e)
         if special:

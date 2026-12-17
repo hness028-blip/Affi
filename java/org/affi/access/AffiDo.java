@@ -286,6 +286,35 @@ public class AffiDo {
         return app + " mein " + to + " ko message bhej rahi hoon (kuch second)";
     }
 
+    /** Run a command in Termux (needs allow-external-apps=true in ~/.termux/termux.properties).
+     *  If Termux refuses, it opens Termux and puts the command on the clipboard. */
+    public static String termux(String cmd) {
+        Context c = ctx();
+        if (c == null) return "failed: no context";
+        try {
+            Intent it = new Intent();
+            it.setClassName("com.termux", "com.termux.app.RunCommandService");
+            it.setAction("com.termux.RUN_COMMAND");
+            it.putExtra("com.termux.RUN_COMMAND_PATH", "/data/data/com.termux/files/usr/bin/bash");
+            it.putExtra("com.termux.RUN_COMMAND_ARGUMENTS", new String[]{"-c", cmd});
+            it.putExtra("com.termux.RUN_COMMAND_WORKDIR", "/data/data/com.termux/files/home");
+            it.putExtra("com.termux.RUN_COMMAND_BACKGROUND", false);
+            it.putExtra("com.termux.RUN_COMMAND_SESSION_ACTION", "0");
+            if (android.os.Build.VERSION.SDK_INT >= 26) c.startForegroundService(it); else c.startService(it);
+            return "Termux mein chala diya: " + cmd;
+        } catch (Exception e) {
+            try {
+                android.content.ClipboardManager cm = (android.content.ClipboardManager) c.getSystemService(Context.CLIPBOARD_SERVICE);
+                cm.setPrimaryClip(android.content.ClipData.newPlainText("cmd", cmd));
+            } catch (Exception ignored) { }
+            Intent o = c.getPackageManager().getLaunchIntentForPackage("com.termux");
+            if (o == null) return "Termux phone mein nahi hai";
+            start(o);
+            return "Termux khola, command copy hai - paste karein. Pakka chalane ke liye Termux mein ek dafa: "
+                    + "echo allow-external-apps=true >> ~/.termux/termux.properties";
+        }
+    }
+
     /** Write an email in Gmail (or any mail app) and press Send. */
     private static String email(String to, String subject, String body, boolean send) {
         Intent it = new Intent(Intent.ACTION_SENDTO, Uri.parse("mailto:" + Uri.encode(to)));
