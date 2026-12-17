@@ -22,6 +22,36 @@ RESTART_DELAY = 0.35        # merge restart requests that come close together
 MAX_LISTEN_SECONDS = 15     # a mic start older than this is treated as finished
 QUIET_RETRIES = 4           # error 5/8 this many times in a row before showing it
 
+# The phone mic often writes "AFFI" as one of these. Only counted when it is
+# the FIRST thing said, so normal talk with "coffee" in it does not wake her.
+_START_WAKE = ("i feel", "i fee", "a fee", "coffee", "kofi", "ifi", "iffy", "aafi",
+               "afi", "effy", "hey fee", "hi fee", "ok fee", "ay fee")
+
+
+def _patch_wake():
+    try:
+        import affi_part17 as p17
+    except Exception:
+        return
+    if getattr(p17, "_p22_patched", False):
+        return
+    old = p17.strip_wake
+
+    def strip_wake(text):
+        found, rest = old(text)
+        if found:
+            return found, rest
+        low = (text or "").strip().lower()
+        for w in _START_WAKE:
+            if low == w or low.startswith(w + " ") or low.startswith(w + ","):
+                return True, (text or "").strip()[len(w):].strip(" ,.!?")
+        return found, rest
+    p17.strip_wake = strip_wake
+    p17._p22_patched = True
+
+
+_patch_wake()
+
 
 class AppPart22:
 
