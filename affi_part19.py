@@ -4,7 +4,7 @@
 #   - SLEEP mode: AFFI only wakes when you say "AFFI" (or tap MIC / Bolo).
 #   - AWAKE mode: after waking, just talk - no need to say "AFFI" every time.
 #     Every time you talk to her or she answers, she stays awake again.
-#     After 10 minutes of nobody talking to her she goes back to sleep.
+#     After 8 minutes of nobody talking to her she goes back to sleep.
 #   - FAST answers: as soon as you stop talking (about 1 second of silence)
 #     she stops listening and answers - no more long listening.
 #   - "AFFI" is found in many more spellings the mic writes (Urdu, Hindi, English).
@@ -15,7 +15,7 @@ import re
 import sys
 import time
 
-AWAKE_SECONDS = 600         # 10 minutes: how long AFFI stays awake after the last talk
+AWAKE_SECONDS = 480         # 8 minutes: how long AFFI stays awake after the last talk
 SILENCE_SECONDS = 1.0       # this much quiet after you speak = you are done
 
 # ---------- more ways the mic writes "AFFI" ----------
