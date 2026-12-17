@@ -58,6 +58,20 @@ jobs:
       - name: Build APK
         run: yes | buildozer -v android debug
 
+      - name: Sign APK with the AFFI key (same key every build)
+        env:
+          KS: ${{ secrets.AFFI_DEBUG_KEYSTORE }}
+        run: |
+          AS=$(ls ~/.buildozer/android/platform/android-sdk/build-tools/*/apksigner | tail -1)
+          if [ -n "$KS" ]; then
+            echo "$KS" | base64 -d > /tmp/affi.keystore
+            for f in bin/*.apk; do
+              "$AS" sign --ks /tmp/affi.keystore --ks-pass pass:android \
+                --ks-key-alias androiddebugkey --key-pass pass:android "$f"
+            done
+            rm -f /tmp/affi.keystore
+          fi
+
       - name: Show APK signing key (to check updates install on top)
         run: |
           AS=$(ls ~/.buildozer/android/platform/android-sdk/build-tools/*/apksigner | tail -1)
