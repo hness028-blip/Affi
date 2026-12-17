@@ -58,6 +58,10 @@ jobs:
       - name: Build APK
         run: yes | buildozer -v android debug
 
+      - name: Show APK signing key (to check updates install on top)
+        run: |
+          for f in bin/*.apk; do echo "$f"; keytool -printcert -jarfile "$f" | grep -E "Owner|SHA256" || true; done
+
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
