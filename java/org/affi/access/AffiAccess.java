@@ -1,6 +1,16 @@
 package org.affi.access;
 
 import android.accessibilityservice.AccessibilityService;
+import android.content.Context;
+import android.content.Intent;
+import android.content.SharedPreferences;
+import android.graphics.PixelFormat;
+import android.graphics.drawable.GradientDrawable;
+import android.view.Gravity;
+import android.view.MotionEvent;
+import android.view.View;
+import android.view.WindowManager;
+import android.widget.TextView;
 import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
@@ -22,16 +32,120 @@ public class AffiAccess extends AccessibilityService {
     public static String lastResult = "";
     private final Handler handler = new Handler(Looper.getMainLooper());
 
+    private TextView bubble;
+    private WindowManager.LayoutParams bubbleLp;
+
     @Override
     protected void onServiceConnected() {
         super.onServiceConnected();
         instance = this;
+        if (prefs().getBoolean("bubble", true)) showBubbleNow();
     }
 
     @Override
-    public boolean onUnbind(android.content.Intent intent) {
+    public boolean onUnbind(Intent intent) {
+        hideBubbleNow();
         instance = null;
         return super.onUnbind(intent);
+    }
+
+    // ---------------- floating mic bubble (over every app) ----------------
+    // Tap it from YouTube, WhatsApp... -> AFFI comes back and listens.
+    private SharedPreferences prefs() {
+        return getSharedPreferences("affi_access", Context.MODE_PRIVATE);
+    }
+
+    public static boolean setBubble(final boolean on) {
+        if (instance == null) return false;
+        instance.prefs().edit().putBoolean("bubble", on).apply();
+        instance.handler.post(new Runnable() {
+            @Override
+            public void run() {
+                if (on) instance.showBubbleNow(); else instance.hideBubbleNow();
+            }
+        });
+        return true;
+    }
+
+    private int dp(int v) {
+        return (int) (v * getResources().getDisplayMetrics().density + 0.5f);
+    }
+
+    private void showBubbleNow() {
+        if (bubble != null) return;
+        try {
+            final WindowManager wm = (WindowManager) getSystemService(WINDOW_SERVICE);
+            bubble = new TextView(this);
+            bubble.setText("AFFI");
+            bubble.setTextColor(0xFFFFFFFF);
+            bubble.setTextSize(11);
+            bubble.setGravity(Gravity.CENTER);
+            GradientDrawable bg = new GradientDrawable(GradientDrawable.Orientation.TL_BR,
+                    new int[]{0xEE33BFFF, 0xEE8A5CF5});
+            bg.setShape(GradientDrawable.OVAL);
+            bg.setStroke(dp(2), 0x88FFFFFF);
+            bubble.setBackground(bg);
+            bubble.setAlpha(0.85f);
+            bubbleLp = new WindowManager.LayoutParams(dp(54), dp(54),
+                    WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
+                    WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
+                            | WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
+                    PixelFormat.TRANSLUCENT);
+            bubbleLp.gravity = Gravity.TOP | Gravity.START;
+            bubbleLp.x = prefs().getInt("bx", dp(8));
+            bubbleLp.y = prefs().getInt("by", dp(300));
+            bubble.setOnTouchListener(new View.OnTouchListener() {
+                float sx, sy; int ox, oy; boolean moved;
+                @Override
+                public boolean onTouch(View v, MotionEvent e) {
+                    switch (e.getAction()) {
+                        case MotionEvent.ACTION_DOWN:
+                            sx = e.getRawX(); sy = e.getRawY();
+                            ox = bubbleLp.x; oy = bubbleLp.y; moved = false;
+                            return true;
+                        case MotionEvent.ACTION_MOVE:
+                            int dx = (int) (e.getRawX() - sx), dy = (int) (e.getRawY() - sy);
+                            if (Math.abs(dx) > dp(6) || Math.abs(dy) > dp(6)) moved = true;
+                            bubbleLp.x = ox + dx; bubbleLp.y = oy + dy;
+                            try { wm.updateViewLayout(bubble, bubbleLp); } catch (Exception ignored) { }
+                            return true;
+                        case MotionEvent.ACTION_UP:
+                            if (moved) {
+                                prefs().edit().putInt("bx", bubbleLp.x).putInt("by", bubbleLp.y).apply();
+                            } else {
+                                openAffiAndListen();
+                            }
+                            return true;
+                    }
+                    return false;
+                }
+            });
+            wm.addView(bubble, bubbleLp);
+        } catch (Exception e) {
+            lastResult = "bubble error: " + e.getMessage();
+            bubble = null;
+        }
+    }
+
+    private void hideBubbleNow() {
+        if (bubble == null) return;
+        try {
+            ((WindowManager) getSystemService(WINDOW_SERVICE)).removeView(bubble);
+        } catch (Exception ignored) { }
+        bubble = null;
+    }
+
+    private void openAffiAndListen() {
+        try {
+            Intent it = getPackageManager().getLaunchIntentForPackage(getPackageName());
+            if (it == null) return;
+            it.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_REORDER_TO_FRONT
+                    | Intent.FLAG_ACTIVITY_SINGLE_TOP);
+            it.putExtra("affi_mic", true);
+            startActivity(it);
+        } catch (Exception e) {
+            lastResult = "open error: " + e.getMessage();
+        }
     }
 
     @Override
