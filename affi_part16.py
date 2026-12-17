@@ -39,6 +39,19 @@ AGENT_RULES = (
 )
 
 
+# ---- faster answers: short spoken replies (less to think, less to speak) ----
+def _short_replies():
+    try:
+        import affi_part2 as _p2
+        for _k in list(_p2.LANG_REPLY):
+            if "Keep spoken answers short" not in _p2.LANG_REPLY[_k]:
+                _p2.LANG_REPLY[_k] = (_p2.LANG_REPLY[_k] + " Keep spoken answers short: 1 to "
+                                      "3 sentences, unless the user asks for detail, code "
+                                      "or a list.")
+    except Exception:
+        pass
+
+
 VOICES = [("phone", "Phone ki awaaz"), ("Kore", "Kore (larki, saaf)"),
           ("Aoede", "Aoede (larki, naram)"), ("Leda", "Leda (larki, jawan)"),
           ("Zephyr", "Zephyr (larki, khush)"), ("Puck", "Puck (larka)"),
@@ -52,6 +65,34 @@ class AppPart16:
     # gives a slightly different voice every time and soon hits the free limit
     # (then it falls back to the phone voice). So with the Gemini voice we
     # collect the whole answer and ask Gemini ONCE.
+    # newest Gemini voice models first; the old one may be switched off by Google
+    GV_MODELS = ["gemini-3.8-flash-lite-tts", "gemini-3.8-flash-tts",
+                 "gemini-3.1-flash-tts-preview", "gemini-2.5-flash-preview-tts"]
+
+    def _gv_fetch(self, key, text):
+        import affi_part9
+        good = self.settings.get("gv_model")
+        models = ([good] if good else []) + [m for m in self.GV_MODELS if m != good]
+        last = None
+        for m in models:
+            affi_part9.GV_MODEL = m
+            try:
+                path = super()._gv_fetch(key, text)
+                self._gv_rest_until = 0
+                if self.settings.get("gv_model") != m:
+                    self.settings["gv_model"] = m
+                    try:
+                        self.save_settings()
+                    except Exception:
+                        pass
+                return path
+            except Exception as e:
+                last = e
+                msg = str(e)
+                if "401" in msg or "403" in msg:     # bad key: other models won't help
+                    break
+        raise last if last else Exception("Gemini awaaz nahi mili")
+
     def _gemini_voice_active(self):
         try:
             return bool(self._voice_key()) and self._gv_on() \
@@ -67,7 +108,7 @@ class AppPart16:
         ev = getattr(self, "_gv_flush_ev", None)
         if ev is not None:
             ev.cancel()
-        self._gv_flush_ev = Clock.schedule_once(lambda dt: self._gv_flush(), 1.6)
+        self._gv_flush_ev = Clock.schedule_once(lambda dt: self._gv_flush(), 0.8)
 
     def _gv_flush(self):
         buf, self._gv_buf = getattr(self, "_gv_buf", ""), ""
@@ -91,6 +132,7 @@ class AppPart16:
             super().on_start()
         except Exception:
             pass
+        _short_replies()          # after every part is loaded (part12 changes Urdu too)
         self._apply_voice()
 
     def open_settings(self):
