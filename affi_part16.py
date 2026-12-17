@@ -47,6 +47,34 @@ VOICES = [("phone", "Phone ki awaaz"), ("Kore", "Kore (larki, saaf)"),
 
 class AppPart16:
 
+    # ---------------- one steady Gemini voice per answer ----------------
+    # The answer arrives sentence by sentence. Asking Gemini for each sentence
+    # gives a slightly different voice every time and soon hits the free limit
+    # (then it falls back to the phone voice). So with the Gemini voice we
+    # collect the whole answer and ask Gemini ONCE.
+    def _gemini_voice_active(self):
+        try:
+            return bool(self._voice_key()) and self._gv_on() \
+                and self.settings.get("voice_name", "Kore") != "phone"
+        except Exception:
+            return False
+
+    def _speak_add(self, text):
+        if not self._gemini_voice_active():
+            return super()._speak_add(text)
+        self.heard_lbl.text = "> " + text
+        self._gv_buf = (getattr(self, "_gv_buf", "") + " " + text).strip()
+        ev = getattr(self, "_gv_flush_ev", None)
+        if ev is not None:
+            ev.cancel()
+        self._gv_flush_ev = Clock.schedule_once(lambda dt: self._gv_flush(), 1.6)
+
+    def _gv_flush(self):
+        buf, self._gv_buf = getattr(self, "_gv_buf", ""), ""
+        self._gv_flush_ev = None
+        if buf:
+            self._speak(buf, 0)
+
     # ---------------- voice choice in Settings ----------------
     def _apply_voice(self):
         v = self.settings.get("voice_name", "Kore")
@@ -287,4 +315,4 @@ class AppPart16:
         time.sleep(0.6)
         res = str(A.lastResult or "")
         return action not in ("click", "type") or res == "ok"
-      
+        
