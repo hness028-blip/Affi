@@ -43,3 +43,22 @@ class AppPart35:
             self.restart_listening()
             return None
         return super().run_command(text, original)
+
+    # ----- the MIC button is the call button: on = Gemini call, off = hang up -----
+    def stop_listening(self):
+        try:
+            self._p31_stop()
+        except Exception:
+            pass
+        return super().stop_listening()
+
+    def toggle_mic(self, *args):
+        if getattr(self, "listening_on", False):
+            try:
+                self._p31_stop()                 # hang up first
+            except Exception:
+                pass
+        else:
+            self._p31_failed = False             # a fresh tap tries Live again
+            self._p31_errs = 0
+        return super().toggle_mic(*args)
