@@ -351,10 +351,11 @@ def gradient_text(text):
 
 
 def make_label(text="", size=16, color=None, bold=False, halign="left",
-               font=None, markup=False, height=None):
+               font=None, markup=False, height=None, **extra):
     color = color or TEXT
     kw = dict(text=text, font_size=sp(size), color=color, bold=bold,
               halign=halign, valign="middle", markup=markup)
+    kw.update(extra)                      # size_hint_x, width ... also allowed
     if font:
         kw["font_name"] = font
     lbl = Label(**kw)
