@@ -27,18 +27,27 @@ class AppPart45:
         return bool(self.settings.get("owner_ok"))
 
     def _p45_check(self, password, done):
+        """Ask the affi server if this is the admin password. done(ok, reason)."""
         def run():
-            ok = False
-            try:
-                r = self._server_post("/admin/api", {"pass": password, "action": "list"}, timeout=20)
-                ok = getattr(r, "status", 200) == 200
-            except Exception:
-                ok = False
-            Clock.schedule_once(lambda dt: done(ok))
+            tries = [password]
+            if password[:1].isalpha():      # phone keyboards often capitalise the first letter
+                tries.append(password[:1].swapcase() + password[1:])
+            reason = ""
+            for p in tries:
+                try:
+                    r = self._server_post("/admin/api", {"pass": p, "action": "list"}, timeout=20)
+                    code = getattr(r, "status", None) or r.getcode()
+                    if code == 200:
+                        Clock.schedule_once(lambda dt: done(True, ""))
+                        return
+                    reason = "HTTP %s" % code
+                except Exception as e:
+                    reason = str(e)[:120]
+            Clock.schedule_once(lambda dt: done(False, reason))
         threading.Thread(target=run, daemon=True).start()
 
     def _p45_activate(self):
-        sheet = ModalView(size_hint=(0.9, None), height=dp(250), background_color=(0, 0, 0, 0.7),
+        sheet = ModalView(size_hint=(0.9, None), height=dp(270), background_color=(0, 0, 0, 0.7),
                           background="", auto_dismiss=True)
         box = BoxLayout(orientation="vertical", padding=dp(16), spacing=dp(10))
         box.add_widget(make_label("Password", 18, TEXT, bold=True, halign="center"))
@@ -51,7 +60,7 @@ class AppPart45:
         box.add_widget(ok)
         sheet.add_widget(box)
 
-        def result(good):
+        def result(good, reason=""):
             if good:
                 self.settings["owner_ok"] = True
                 self.save_settings()
@@ -59,7 +68,13 @@ class AppPart45:
                 self.say("Owner mode on.")
                 self._p44_unlock(self.owner_links_screen)
             else:
-                msg.text = "Nahi hua"
+                low = (reason or "").lower()
+                if "401" in low or "403" in low or "pass" in low or "wrong" in low:
+                    msg.text = "Password ghalat hai"
+                elif not reason:
+                    msg.text = "Nahi hua"
+                else:
+                    msg.text = "Server: " + reason[:60]
                 pw.text = ""
                 ok.disabled = False
 
