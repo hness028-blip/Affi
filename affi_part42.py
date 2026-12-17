@@ -30,8 +30,7 @@ try:
 except Exception:
     pass
 
-FATAL = ("api key", "api_key", "permission", "1007", "1008", "invalid", "http 400",
-         "http 401", "http 403", "not found", "unknown name", "not supported")
+FATAL = ("api key", "api_key", "permission", "http 400", "http 401", "http 403")
 
 
 class AppPart42:

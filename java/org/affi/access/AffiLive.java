@@ -117,6 +117,7 @@ public class AffiLive {
         cKey = key; cModel = model; cVoice = voice; cSys = systemText; cTools = toolsJson;
         resumeHandle = null;
         retries = 0;
+        plainTried = false;
         error = "";
         running = true;
         lastTalk = System.currentTimeMillis();
@@ -151,16 +152,25 @@ public class AffiLive {
             }
             @Override public void onClosed(WebSocket s, int code, String reason) {
                 if (sid != session) return;
-                // 1007/1008 = setup refused (bad key / bad config): don't loop
                 dropped("closed " + code + " " + reason, code == 1007 || code == 1008);
             }
         });
     }
 
     /** The call dropped: come back by itself (with the same conversation) unless it's fatal. */
+    private static volatile boolean plainTried = false;
+
     private static void dropped(String why, boolean fatal) {
         if (!running) return;
         ws = null;
+        if (fatal && !plainTried) {
+            // Gemini refused something (1007/1008): try once more the plain way that
+            // always worked (no fine tuning, no resume handle) instead of dying
+            plainTried = true;
+            fatal = false;
+            advanced = false;
+            resumeHandle = null;
+        }
         if (fatal || retries >= 8) {
             error = why;
             st = "error";
@@ -216,9 +226,11 @@ public class AffiLive {
                 setup.put("contextWindowCompression", new JSONObject()
                         .put("slidingWindow", new JSONObject()));
             }
-            JSONObject res = new JSONObject();
-            if (resumeHandle != null) res.put("handle", resumeHandle);
-            setup.put("sessionResumption", res);
+            if (advanced) {
+                JSONObject res = new JSONObject();
+                if (resumeHandle != null) res.put("handle", resumeHandle);
+                setup.put("sessionResumption", res);
+            }
             setup.put("inputAudioTranscription", new JSONObject());
             setup.put("outputAudioTranscription", new JSONObject());
             if (toolsJson != null && toolsJson.length() > 2) setup.put("tools", new JSONArray(toolsJson));
@@ -359,7 +371,10 @@ public class AffiLive {
                             JSONObject msg = new JSONObject().put("realtimeInput", new JSONObject()
                                     .put("audio", new JSONObject().put("data", b64)
                                             .put("mimeType", "audio/pcm;rate=16000")));
-                            if (ws != null) ws.send(msg.toString());
+                            // audio only after Gemini accepted the setup on THIS socket
+                            // (audio sent before setup = 1007 "content type not supported")
+                            WebSocket w = ws;
+                            if (w != null && "live".equals(st)) w.send(msg.toString());
                         } catch (Exception ignored) { }
                     }
                 }
