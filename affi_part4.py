@@ -4,6 +4,18 @@ from affi_base import *  # noqa
 from affi_widgets import *  # noqa
 
 
+def _jstr(x):
+    """Java text -> Python str (pyjnius often already gives a str)."""
+    if x is None:
+        return ""
+    if isinstance(x, str):
+        return x
+    try:
+        return str(x.toString())
+    except Exception:
+        return str(x)
+
+
 class AppPart4:
     def words_to_math(self, text):
         t = " " + text.lower() + " "
@@ -104,7 +116,7 @@ class AppPart4:
             lst = pm.queryIntentActivities(main, 0)
             for i in range(lst.size()):
                 ri = lst.get(i)
-                label = ri.loadLabel(pm).toString()
+                label = _jstr(ri.loadLabel(pm))
                 apps[label.lower()] = ri.activityInfo.packageName
         except Exception as e:
             self.heard_lbl.text = "> app list error: " + str(e)[:50]

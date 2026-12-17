@@ -11,6 +11,18 @@
 #   "apps test"   -> shows how many apps AFFI can see, and any error
 from affi_base import *  # noqa
 from affi_widgets import *  # noqa
+
+
+def _jstr(x):
+    """Java text -> Python str (pyjnius often already gives a str)."""
+    if x is None:
+        return ""
+    if isinstance(x, str):
+        return x
+    try:
+        return str(x.toString())
+    except Exception:
+        return str(x)
 import hashlib
 import random
 import socket
@@ -45,7 +57,7 @@ class AppPart13:
             for i in range(lst.size()):
                 try:
                     ri = lst.get(i)
-                    add(ri.loadLabel(pm).toString(), ri.activityInfo.packageName)
+                    add(_jstr(ri.loadLabel(pm)), ri.activityInfo.packageName)
                 except Exception as e:
                     if len(errors) < 3:
                         errors.append("w1 item: " + str(e)[:80])
@@ -65,7 +77,7 @@ class AppPart13:
                         pkg = pi.packageName
                         if pm.getLaunchIntentForPackage(pkg) is None:
                             continue
-                        add(pm.getApplicationLabel(pi.applicationInfo).toString(), pkg)
+                        add(_jstr(pm.getApplicationLabel(pi.applicationInfo)), pkg)
                     except Exception as e:
                         if len(errors) < 5:
                             errors.append("w2 item: " + str(e)[:80])

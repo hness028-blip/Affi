@@ -6,6 +6,18 @@ from affi_base import *  # noqa
 from affi_widgets import *  # noqa
 
 
+def _jstr(x):
+    """Java text -> Python str (pyjnius often already gives a str)."""
+    if x is None:
+        return ""
+    if isinstance(x, str):
+        return x
+    try:
+        return str(x.toString())
+    except Exception:
+        return str(x)
+
+
 class AppPart7:
 
     # =============== VOICE: let the mic free the speaker first ===============
@@ -71,7 +83,7 @@ class AppPart7:
             for i in range(lst.size()):
                 try:
                     ri = lst.get(i)
-                    label = str(ri.loadLabel(pm).toString())
+                    label = _jstr(ri.loadLabel(pm))
                     apps[label.lower()] = str(ri.activityInfo.packageName)
                 except Exception:
                     pass
@@ -87,7 +99,7 @@ class AppPart7:
                         pkg = str(ai.packageName)
                         if pm.getLaunchIntentForPackage(pkg) is None:
                             continue
-                        label = str(pm.getApplicationLabel(ai).toString())
+                        label = _jstr(pm.getApplicationLabel(ai))
                         apps[label.lower()] = pkg
                     except Exception:
                         pass
