@@ -1,0 +1,184 @@
+# AFFI - part of the AFFI assistant app. Do not run this file directly;
+# main.py starts the app (it loads this file by itself).
+# This part: OWNER'S USERS SCREEN (only on the owner's phone, owner mode on)
+#   "users dikhao" / "devices dikhao" / "active users" / "mere users"
+#   -> every phone that uses ShutUp: name, phone model, plan, last seen,
+#      green dot = active in the last 10 minutes.
+#   Buttons per user: Basic / Pro / Full (plan), Block / Unblock, Delete.
+#   The admin password is asked once and kept only on the owner's phone.
+from affi_base import *  # noqa
+from affi_widgets import *  # noqa
+import json
+import ssl
+import threading
+import time
+import urllib.request
+
+from kivy.uix.modalview import ModalView
+from kivy.uix.scrollview import ScrollView
+from kivy.uix.textinput import TextInput
+
+from affi_part43 import DL_SERVER
+
+WORDS = ("users dikhao", "user dikhao", "devices dikhao", "device dikhao", "active users",
+         "mere users", "users", "devices", "kaun kaun use kar raha hai", "active devices")
+
+
+def _api(body, timeout=20):
+    try:
+        import certifi
+        ctx = ssl.create_default_context(cafile=certifi.where())
+    except Exception:
+        ctx = ssl.create_default_context()
+    req = urllib.request.Request(DL_SERVER + "/panel/api", data=json.dumps(body).encode(),
+                                 method="POST", headers={"Content-Type": "application/json",
+                                                         "User-Agent": "Mozilla/5.0 AFFI-App"})
+    with urllib.request.urlopen(req, timeout=timeout, context=ctx) as r:
+        return json.loads(r.read().decode("utf-8", "ignore"))
+
+
+def _ago(iso):
+    try:
+        t = time.mktime(time.strptime(iso[:19], "%Y-%m-%dT%H:%M:%S")) - time.timezone
+        s = max(0, time.time() - t)
+    except Exception:
+        return 1e9, "?"
+    if s < 60:
+        return s, "abhi"
+    if s < 3600:
+        return s, "%d min pehle" % (s // 60)
+    if s < 86400:
+        return s, "%d ghante pehle" % (s // 3600)
+    return s, "%d din pehle" % (s // 86400)
+
+
+class AppPart47:
+
+    def _p47_pass(self, then):
+        pw = self.settings.get("owner_pass")
+        if pw:
+            return then(pw)
+        sheet = ModalView(size_hint=(0.9, None), height=dp(250), background_color=(0, 0, 0, 0.7),
+                          background="")
+        box = BoxLayout(orientation="vertical", padding=dp(16), spacing=dp(10))
+        box.add_widget(make_label("Admin password (ek dafa)", 17, TEXT, bold=True, halign="center"))
+        ti = TextInput(password=True, multiline=False, font_size=sp(20), size_hint_y=None,
+                       height=dp(52), halign="center")
+        box.add_widget(ti)
+        ok = PillButton("OK", size_hint_y=None, height=dp(48))
+        box.add_widget(ok)
+        sheet.add_widget(box)
+
+        def go(*a):
+            p = ti.text.strip()
+            if p:
+                self.settings["owner_pass"] = p
+                self.save_settings()
+                sheet.dismiss()
+                then(p)
+        ok.bind(on_release=go)
+        ti.bind(on_text_validate=go)
+        sheet.open()
+
+    def users_screen(self):
+        self._p47_pass(self._p47_open)
+
+    def _p47_open(self, pw):
+        sheet = ModalView(size_hint=(1, 1), background_color=BG, background="", auto_dismiss=False)
+        box = BoxLayout(orientation="vertical", padding=(dp(12), dp(10)), spacing=dp(8))
+        head = BoxLayout(size_hint_y=None, height=dp(48), spacing=dp(8))
+        back = PillButton("Back", size_hint_x=None, width=dp(84))
+        back.bind(on_release=lambda *a: sheet.dismiss())
+        head.add_widget(back)
+        title = make_label("Users", 20, TEXT, bold=True, halign="center")
+        head.add_widget(title)
+        ref = PillButton("Refresh", size_hint_x=None, width=dp(100))
+        head.add_widget(ref)
+        box.add_widget(head)
+        lst = BoxLayout(orientation="vertical", size_hint_y=None, spacing=dp(8))
+        lst.bind(minimum_height=lst.setter("height"))
+        sv = ScrollView(do_scroll_x=False)
+        sv.add_widget(lst)
+        box.add_widget(sv)
+        sheet.add_widget(box)
+
+        def act(uid, data):
+            def run():
+                try:
+                    _api({"pass": pw, "action": "set", "id": uid, "data": data})
+                except Exception:
+                    pass
+                Clock.schedule_once(lambda dt: load())
+            threading.Thread(target=run, daemon=True).start()
+
+        def delete(uid):
+            def run():
+                try:
+                    _api({"pass": pw, "action": "del", "id": uid})
+                except Exception:
+                    pass
+                Clock.schedule_once(lambda dt: load())
+            threading.Thread(target=run, daemon=True).start()
+
+        def show(users, err=""):
+            lst.clear_widgets()
+            if err:
+                lst.add_widget(make_label(err, 14, (1, 0.5, 0.5, 1), height=60))
+                return
+            active = 0
+            for u in users:
+                secs, ago = _ago(u.get("last", ""))
+                on = secs < 600
+                active += on
+                c = BoxLayout(orientation="vertical", size_hint_y=None, height=dp(150),
+                              padding=dp(8), spacing=dp(4))
+                c.add_widget(make_label(("[color=33ff77]●[/color] " if on else "[color=777777]●[/color] ")
+                                        + "%s  -  %s" % (u.get("name") or "?", u.get("phone") or ""),
+                                        15, TEXT, bold=True, markup=True, height=26))
+                c.add_widget(make_label("Plan: %s   |   %s%s" % (u.get("plan", "Full"), ago,
+                                                                 "   |   BLOCKED" if u.get("blocked") else ""),
+                                        13, CYAN, height=22))
+                c.add_widget(make_label("ID: " + u.get("id", ""), 11, MUTED, height=18))
+                r = BoxLayout(size_hint_y=None, height=dp(44), spacing=dp(4))
+                uid = u.get("id", "")
+                for pl in ("Basic", "Pro", "Full"):
+                    b = PillButton(pl + (" *" if u.get("plan") == pl else ""))
+                    b.bind(on_release=lambda w, pl=pl, uid=uid: act(uid, {"plan": pl, "features": None,
+                                                                          "apps": None}))
+                    r.add_widget(b)
+                bl = PillButton("Unblock" if u.get("blocked") else "Block")
+                bl.bind(on_release=lambda w, uid=uid, b=u.get("blocked"): act(uid, {"blocked": not b}))
+                r.add_widget(bl)
+                dl = PillButton("Del", size_hint_x=None, width=dp(56))
+                dl.bind(on_release=lambda w, uid=uid: delete(uid))
+                r.add_widget(dl)
+                c.add_widget(r)
+                lst.add_widget(c)
+            title.text = "Users: %d  (active %d)" % (len(users), active)
+            if not users:
+                lst.add_widget(make_label("Abhi koi user nahi.", 14, MUTED, height=40))
+
+        def load(*a):
+            title.text = "Users..."
+
+            def run():
+                try:
+                    d = _api({"pass": pw, "action": "list"})
+                    us = d.get("users", [])
+                    err = "" if not d.get("error") else ("Server par KV binding nahi hai: " + d["error"])
+                except Exception as e:
+                    us, err = [], ("Password ghalat ya server masla: " + str(e)[:80])
+                    if "403" in str(e):
+                        self.settings["owner_pass"] = ""
+                        self.save_settings()
+                Clock.schedule_once(lambda dt: show(us, err))
+            threading.Thread(target=run, daemon=True).start()
+        ref.bind(on_release=load)
+        sheet.open()
+        load()
+
+    def run_command(self, text, original=None):
+        t = (text or "").lower().strip(" .!?،")
+        if t in WORDS and hasattr(self, "is_owner") and self.is_owner():
+            return self.users_screen()
+        return super().run_command(text, original)
