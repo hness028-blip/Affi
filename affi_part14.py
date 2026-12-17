@@ -135,7 +135,7 @@ class AppPart14:
         small.setColor(Color_.parseColor("#CCFFFFFF"))
         small.setTextSize(30.0)
         small.setTextAlign(autoclass("android.graphics.Paint$Align").CENTER)
-        c.drawText("AFFI  -  built by Aftab", W / 2.0, H - 60.0, small)
+        c.drawText("AFFI  -  built by SHUTUP", W / 2.0, H - 60.0, small)
         ContentValues = autoclass("android.content.ContentValues")
         MediaColumns = autoclass("android.provider.MediaStore$MediaColumns")
         Media = autoclass("android.provider.MediaStore$Images$Media")

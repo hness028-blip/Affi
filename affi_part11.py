@@ -5,7 +5,7 @@
 #     Say/type:  "voice key AIza...."  once (your free Gemini key) -> voice works.
 #  2) FIX language: the mic no longer falls back to English by itself.
 #     Say/type:  "urdu" / "english" / "hindi" to change the mic language.
-#  3) "Built by Aftab": welcome message on first open + "tumhe kisne banaya".
+#  3) "Built by SHUTUP": welcome message on first open + "tumhe kisne banaya".
 #  4) SIM & phone: "sim info", "number info 03001234567",
 #     "whatsapp 03001234567" (chat without saving), "packages", "secret codes"
 #  (security tools are in affi_part13.py)
@@ -19,7 +19,7 @@ import string
 import threading
 import time
 
-BUILDER = "Aftab"
+BUILDER = "SHUTUP"
 WELCOME = ("Assalam o Alaikum! AFFI mein khush aamdeed.\n\n"
            "Ye app %s ne apni mehnat aur shauq se banayi hai - "
            "taa ke aap ka phone aap ki awaaz par chale.\n\n"

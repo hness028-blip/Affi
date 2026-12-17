@@ -216,7 +216,7 @@ class AppPart12:
         box = Card(orientation="vertical", radius=22, fill=SHEET,
                    padding=(dp(14), dp(12)), spacing=dp(8))
         box.add_widget(make_label("AFFI Tools", 22, TEXT, bold=True, height=34))
-        box.add_widget(make_label("Built by Aftab", 13, MUTED, height=22))
+        box.add_widget(make_label("Built by SHUTUP", 13, MUTED, height=22))
         sv = ScrollView()
         grid = GridLayout(cols=2, spacing=dp(8), size_hint_y=None)
         grid.bind(minimum_height=grid.setter("height"))

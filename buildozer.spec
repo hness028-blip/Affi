@@ -4,6 +4,7 @@ package.name = affi
 package.domain = org.affi
 source.dir = .
 source.include_exts = py,png,jpg,kv,atlas,ttf
+icon.filename = %(source.dir)s/icon.png
 version = 1.3
 requirements = python3,kivy==2.3.0,pyjnius,android,certifi
 orientation = portrait
