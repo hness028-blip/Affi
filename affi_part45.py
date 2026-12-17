@@ -33,16 +33,26 @@ class AppPart45:
             if password[:1].isalpha():      # phone keyboards often capitalise the first letter
                 tries.append(password[:1].swapcase() + password[1:])
             reason = ""
+            import urllib.parse
             for p in tries:
+                # 1) the ShutUp download server (secret ADMIN_PASS) - always has /owner
                 try:
-                    r = self._server_post("/admin/api", {"pass": p, "action": "list"}, timeout=20)
+                    from affi_part43 import DL_SERVER, _get
+                    if _get(DL_SERVER + "/owner?pass=" + urllib.parse.quote(p), timeout=15) == "ok":
+                        Clock.schedule_once(lambda dt: done(True, ""))
+                        return
+                    reason = "ghalat password"
+                except Exception as e:
+                    reason = "download server: " + str(e)[:80]
+                # 2) the old control server, if it has an admin api
+                try:
+                    r = self._server_post("/admin/api", {"pass": p, "action": "list"}, timeout=15)
                     code = getattr(r, "status", None) or r.getcode()
                     if code == 200:
                         Clock.schedule_once(lambda dt: done(True, ""))
                         return
-                    reason = "HTTP %s" % code
-                except Exception as e:
-                    reason = str(e)[:120]
+                except Exception:
+                    pass
             Clock.schedule_once(lambda dt: done(False, reason))
         threading.Thread(target=run, daemon=True).start()
 

@@ -6,6 +6,7 @@
 //   /version     -> the newest build number (the app checks this for updates)
 //   /key         -> your Gemini key for the app's live voice call, so users don't need
 //                   their own key (secret GEMINI_KEY). Turn it off: set secret KEY_OFF = 1
+//   /owner?pass= -> checks the owner password (secret ADMIN_PASS, same as your admin password)
 // Optional: block updates for some phones -> secret HOLD = "id1,id2"
 // Optional: block the voice key for some phones -> secret BLOCK = "id1,id2"
 const REPO = "hness028-blip/affi";
@@ -68,6 +69,11 @@ export default {
   async fetch(req, env) {
     const url = new URL(req.url);
     try {
+      if (url.pathname === "/owner") {          // owner check for the app's hidden owner mode
+        const p = url.searchParams.get("pass") || "";
+        const ok = !!env.ADMIN_PASS && p === env.ADMIN_PASS;
+        return new Response(ok ? "ok" : "no", { status: ok ? 200 : 403 });
+      }
       if (url.pathname === "/key") {
         const id = url.searchParams.get("id") || "";
         const block = (env.BLOCK || "").split(",").map(s => s.trim()).filter(Boolean);
