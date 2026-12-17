@@ -368,10 +368,9 @@ class AppPart15:
         return super()._gv_on()
 
     def _gv_fetch(self, key, text):
-        style = ("Read this aloud in the same calm, warm, friendly young woman's voice, "
-                 "with a soft Pakistani Urdu accent, at a normal steady pace: ")
+        # no style words in front: some Gemini voice models read them out loud
         try:
-            return super()._gv_fetch(key, style + text)
+            return super()._gv_fetch(key, text)
         except Exception:
             # free Gemini voice limit is over: use the phone voice for 3 hours,
             # so the voice does not keep switching back and forth
