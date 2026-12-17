@@ -25,8 +25,9 @@ HEAR_PROMPT = (
     "Write Urdu, Punjabi, Pashto and Hindi in Roman letters (like 'mujhe YouTube kholo'), "
     "English as English, other languages in their own script. App names and English "
     "words stay in English. If there is no clear human speech (only noise, music, TV "
-    "far away), reply with exactly: (nothing). Reply with the words only - no quotes, "
-    "no explanation, do NOT answer the question.")
+    "far away), reply with exactly: (nothing). If a word is not clear, write what it "
+    "most sounds like - never swap it for a different common word. "
+    "Reply with the words only - no quotes, no explanation, do NOT answer the question.")
 
 
 class AppPart29:
@@ -145,7 +146,17 @@ class AppPart29:
             contents = [{"role": "user", "parts": [
                 {"text": "Transcribe this."},
                 {"inline_data": {"mime_type": "audio/wav", "data": data}}]}]
-            text = self._call_gemini(self.get_key(), HEAR_PROMPT, contents,
+            prompt = HEAR_PROMPT
+            try:
+                if not self.app_list:
+                    self.app_list = self.load_apps()
+                names = sorted(self.app_list.keys())[:200]
+                if names:
+                    prompt += (" Apps on his phone (he often says these names, e.g. 'Brave "
+                               "kholo'): " + ", ".join(names) + ".")
+            except Exception:
+                pass
+            text = self._call_gemini(self.get_key(), prompt, contents,
                                      max_wait=30, fast=False)
         except Exception as e:
             err = str(e)
@@ -158,6 +169,7 @@ class AppPart29:
         Clock.schedule_once(lambda dt: self._p29_got(text))
 
     def _p29_got(self, text):
+        self._p29_heard_at = time.time()
         try:
             self._awake_until = time.time() + 8 * 60      # still talking: stay awake
         except Exception:
