@@ -54,15 +54,59 @@ class AppPart46:
             pass
         return True
 
+    # home buttons that need a feature: hidden when the plan doesn't have it
+    BTN_FEATURE = {"Coding": "code", "Code run": "code", "Agent": "agent", "Calculator": "tools",
+                   "PDF": "pdf", "All tools": "tools", "Termux": "termux"}
+
+    def _p41_btn(self, text, fn, h=34):
+        b = super()._p41_btn(text, fn, h)
+        f = self.BTN_FEATURE.get(text)
+        if f:
+            if not hasattr(self, "_p46_btns"):
+                self._p46_btns = []
+            self._p46_btns.append((b, f))
+            Clock.schedule_once(lambda dt: self._p46_btn_upd(), 0)
+        return b
+
+    def _p46_btn_upd(self):
+        for b, f in getattr(self, "_p46_btns", []):
+            ok = self.can(f)
+            b.opacity = 1 if ok else 0
+            b.disabled = not ok
+
+    def open_coding(self, *a, **k):
+        if self._p46_no("code"):
+            return None
+        return super().open_coding(*a, **k)
+
+    def open_calc(self, *a, **k):
+        if self._p46_no("tools"):
+            return None
+        return super().open_calc(*a, **k)
+
+    def on_resume(self):
+        try:
+            r = super().on_resume()
+        except Exception:
+            r = True
+        threading.Thread(target=self._p46_fetch, daemon=True).start()
+        return True if r is None else r
+
     def _p46_apply(self):
         p = self._p46_perm()
+        try:
+            self._p46_btn_upd()
+        except Exception:
+            pass
         try:
             D = autoclass("org.affi.access.AffiDo")
             D.allowApps = str(p.get("apps") if p.get("apps") is not None else "*") or "-"
             D.agentOn = "agent" in (p.get("features") or [])
         except Exception:
             pass
-        if p.get("blocked") and not (hasattr(self, "is_owner") and self.is_owner()):
+        if p.get("blocked") and not (hasattr(self, "is_owner") and self.is_owner()) \
+                and not getattr(self, "_p46_locked", False):
+            self._p46_locked = True
             try:
                 self.show_lock("Aap ka access band hai. Owner se baat karein.")
             except Exception:
@@ -89,7 +133,7 @@ class AppPart46:
         self._p46_apply()
         threading.Thread(target=self._p46_fetch, daemon=True).start()
         Clock.schedule_interval(lambda dt: threading.Thread(target=self._p46_fetch,
-                                                            daemon=True).start(), 600)
+                                                            daemon=True).start(), 60)
         return r
 
     # ------------------------------------------------------------ daily limits
