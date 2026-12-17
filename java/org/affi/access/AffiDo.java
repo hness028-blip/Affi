@@ -1,0 +1,311 @@
+package org.affi.access;
+
+import android.app.SearchManager;
+import android.content.ComponentName;
+import android.content.Context;
+import android.content.Intent;
+import android.content.pm.PackageManager;
+import android.content.pm.ResolveInfo;
+import android.database.Cursor;
+import android.hardware.camera2.CameraManager;
+import android.media.AudioManager;
+import android.net.Uri;
+import android.os.Handler;
+import android.os.Looper;
+import android.provider.AlarmClock;
+import android.provider.ContactsContract;
+import android.provider.Settings;
+import android.telephony.SmsManager;
+
+import org.json.JSONObject;
+
+import java.util.List;
+import java.util.Locale;
+
+/**
+ * Phone jobs done straight from Java, so they work while AFFI is in the
+ * background (YouTube or any other app on screen). Gemini Live calls the
+ * phone_action tool; AffiLive hands it here and sends back the result text.
+ */
+public class AffiDo {
+    public static Context app;                      // set from Python once
+    private static final Handler main = new Handler(Looper.getMainLooper());
+
+    public static void setContext(Context c) {
+        if (c != null) app = c.getApplicationContext();
+    }
+
+    private static Context ctx() {
+        if (AffiAccess.instance != null) return AffiAccess.instance;   // may start activities from background
+        if (AffiEar.instance != null) return AffiEar.instance;
+        return app;
+    }
+
+    private static boolean start(Intent it) {
+        try {
+            it.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            ctx().startActivity(it);
+            return true;
+        } catch (Exception e) {
+            return false;
+        }
+    }
+
+    private static String s(JSONObject a, String k) { return a.optString(k, "").trim(); }
+
+    private static String steps(String st) {
+        if (AffiAccess.instance == null) return "Accessibility (AFFI) on nahi hai - Settings > Accessibility > AFFI on karein";
+        AffiAccess.run(st);
+        return "done";
+    }
+
+    /** Runs one phone_action; returns a short result for Gemini. */
+    public static String run(JSONObject a) {
+        String k = s(a, "a").toLowerCase(Locale.ROOT);
+        try {
+            switch (k) {
+                case "open_app": return openApp(s(a, "name"));
+                case "close_app": return steps("home");
+                case "home": return steps("home");
+                case "back": return steps("back");
+                case "recents": return steps("recents");
+                case "notifications": return steps("notifications");
+                case "scroll_down": case "scrolldown": return steps("scrolldown");
+                case "scroll_up": case "scrollup": return steps("scrollup");
+                case "screenshot": return steps("screenshot");
+                case "lock": return steps("lock");
+                case "click": return steps("click:" + s(a, "text"));
+                case "type": return steps("type:" + s(a, "text") + "\nwait:300\nenter");
+                case "read_screen": {
+                    String t = AffiAccess.screenText();
+                    return t.isEmpty() ? "screen nahi parh saki (Accessibility on karein)" : t;
+                }
+                case "app_search": return appSearch(s(a, "q").isEmpty() ? s(a, "text") : s(a, "q"));
+                case "youtube": return youtube(s(a, "q"));
+                case "search": return web(s(a, "q"));
+                case "maps": return maps(s(a, "q"));
+                case "play_store": return url("market://search?q=" + Uri.encode(s(a, "q")));
+                case "url": return url(s(a, "q").startsWith("http") ? s(a, "q") : "https://" + s(a, "q"));
+                case "call": return call(s(a, "to"));
+                case "sms": return sms(s(a, "to"), s(a, "text"));
+                case "whatsapp": return whatsapp(s(a, "to"), s(a, "text"));
+                case "alarm": return alarm(a.optInt("hour", 7), a.optInt("minute", 0), s(a, "label"));
+                case "timer": return timer(a.optInt("seconds", 60), s(a, "label"));
+                case "torch": return torch(a.optBoolean("on", true));
+                case "volume": return volume(s(a, "level"));
+                case "settings": return settings(s(a, "page"));
+                default: return "PY";          // not known here: Python does it
+            }
+        } catch (Exception e) {
+            return "failed: " + e.getMessage();
+        }
+    }
+
+    // ---------------- apps ----------------
+    private static String norm(String x) {
+        return x == null ? "" : x.toLowerCase(Locale.ROOT).replaceAll("[^a-z0-9\\u0600-\\u06ff\\u0900-\\u097f]", "");
+    }
+
+    public static String openApp(String name) {
+        Context c = ctx();
+        if (c == null) return "failed: no context";
+        String want = norm(name);
+        if (want.isEmpty()) return "app ka naam nahi mila";
+        PackageManager pm = c.getPackageManager();
+        Intent main = new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER);
+        List<ResolveInfo> all = pm.queryIntentActivities(main, 0);
+        ResolveInfo best = null;
+        int bestScore = 0;
+        for (ResolveInfo r : all) {
+            String label = norm(String.valueOf(r.loadLabel(pm)));
+            String pkg = r.activityInfo.packageName.toLowerCase(Locale.ROOT);
+            int sc = 0;
+            if (label.equals(want)) sc = 100;
+            else if (label.startsWith(want)) sc = 80;
+            else if (label.contains(want)) sc = 60;
+            else if (want.contains(label) && label.length() > 2) sc = 50;
+            else if (pkg.contains(want)) sc = 40;
+            else sc = similar(label, want);
+            if (sc > bestScore) { bestScore = sc; best = r; }
+        }
+        if (best == null || bestScore < 30) return "'" + name + "' naam ki app phone mein nahi mili";
+        Intent it = new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER);
+        it.setComponent(new ComponentName(best.activityInfo.packageName, best.activityInfo.name));
+        it.addFlags(Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED);
+        return start(it) ? "opened " + best.loadLabel(pm) : "open nahi ho saki";
+    }
+
+    private static int similar(String a, String b) {           // edit distance -> 0..45
+        if (a.isEmpty() || b.isEmpty()) return 0;
+        int[][] d = new int[a.length() + 1][b.length() + 1];
+        for (int i = 0; i <= a.length(); i++) d[i][0] = i;
+        for (int j = 0; j <= b.length(); j++) d[0][j] = j;
+        for (int i = 1; i <= a.length(); i++)
+            for (int j = 1; j <= b.length(); j++)
+                d[i][j] = Math.min(Math.min(d[i - 1][j] + 1, d[i][j - 1] + 1),
+                        d[i - 1][j - 1] + (a.charAt(i - 1) == b.charAt(j - 1) ? 0 : 1));
+        int dist = d[a.length()][b.length()];
+        int len = Math.max(a.length(), b.length());
+        return dist * 4 <= len ? 45 - dist * 5 : 0;
+    }
+
+    // ---------------- search ----------------
+    private static String youtube(String q) {
+        Intent it = new Intent(Intent.ACTION_SEARCH);
+        it.setPackage("com.google.android.youtube");
+        it.putExtra(SearchManager.QUERY, q);
+        it.putExtra("query", q);
+        if (start(it)) return "YouTube par search kiya: " + q;
+        return url("https://www.youtube.com/results?search_query=" + Uri.encode(q));
+    }
+
+    private static String web(String q) {
+        Intent it = new Intent(Intent.ACTION_WEB_SEARCH);
+        it.putExtra(SearchManager.QUERY, q);
+        if (start(it)) return "Google par search kiya: " + q;
+        return url("https://www.google.com/search?q=" + Uri.encode(q));
+    }
+
+    private static String maps(String q) {
+        return start(new Intent(Intent.ACTION_VIEW, Uri.parse("geo:0,0?q=" + Uri.encode(q))))
+                ? "map khola: " + q : url("https://www.google.com/maps/search/" + Uri.encode(q));
+    }
+
+    private static String url(String u) {
+        return start(new Intent(Intent.ACTION_VIEW, Uri.parse(u))) ? "opened" : "open nahi hua";
+    }
+
+    /** Search inside whatever app is on screen: tap its search, type, enter. */
+    private static String appSearch(String q) {
+        if (AffiAccess.instance == null) return "Accessibility (AFFI) on nahi hai";
+        AffiAccess.run("click:Search\nwait:700\ntype:" + q + "\nwait:300\nenter");
+        return "search kar diya: " + q;
+    }
+
+    // ---------------- calls / messages ----------------
+    private static String number(String to) {
+        String digits = to.replaceAll("[^0-9+]", "");
+        if (digits.length() >= 4) return digits;
+        Context c = ctx();
+        Cursor cur = null;
+        try {
+            cur = c.getContentResolver().query(ContactsContract.CommonDataKinds.Phone.CONTENT_URI,
+                    new String[]{ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME,
+                            ContactsContract.CommonDataKinds.Phone.NUMBER}, null, null, null);
+            String want = norm(to), best = null;
+            int bs = 0;
+            while (cur != null && cur.moveToNext()) {
+                String n = norm(cur.getString(0));
+                int sc = n.equals(want) ? 100 : n.startsWith(want) ? 80 : n.contains(want) ? 60 : similar(n, want);
+                if (sc > bs) { bs = sc; best = cur.getString(1); }
+            }
+            return bs >= 30 ? best : null;
+        } catch (Exception e) {
+            return null;
+        } finally {
+            if (cur != null) cur.close();
+        }
+    }
+
+    private static String call(String to) {
+        String n = number(to);
+        if (n == null) return "'" + to + "' contact nahi mila";
+        Intent it = new Intent(Intent.ACTION_CALL, Uri.parse("tel:" + Uri.encode(n)));
+        if (start(it)) return "call mila di: " + to;
+        return start(new Intent(Intent.ACTION_DIAL, Uri.parse("tel:" + Uri.encode(n)))) ? "dialer khola" : "call nahi hui";
+    }
+
+    @SuppressWarnings("deprecation")
+    private static String sms(String to, String text) {
+        String n = number(to);
+        if (n == null) return "'" + to + "' contact nahi mila";
+        try {
+            SmsManager.getDefault().sendTextMessage(n, null, text, null, null);
+            return "SMS bhej diya";
+        } catch (Exception e) {
+            Intent it = new Intent(Intent.ACTION_SENDTO, Uri.parse("smsto:" + n));
+            it.putExtra("sms_body", text);
+            return start(it) ? "SMS screen kholi" : "SMS nahi gaya";
+        }
+    }
+
+    private static String whatsapp(String to, String text) {
+        String n = number(to);
+        if (n == null) {
+            Intent it = new Intent(Intent.ACTION_SEND).setType("text/plain").setPackage("com.whatsapp");
+            it.putExtra(Intent.EXTRA_TEXT, text);
+            return start(it) ? "WhatsApp khola, contact chunein" : "WhatsApp nahi khula";
+        }
+        n = n.replaceAll("[^0-9]", "");
+        if (n.startsWith("0")) n = "92" + n.substring(1);
+        boolean ok = url("https://wa.me/" + n + "?text=" + Uri.encode(text)).equals("opened");
+        if (ok && !text.isEmpty() && AffiAccess.instance != null)
+            AffiAccess.run("wait:2500\nclick:Send");
+        return ok ? "WhatsApp message: " + to : "WhatsApp nahi khula";
+    }
+
+    // ---------------- clock / phone ----------------
+    private static String alarm(int h, int m, String label) {
+        Intent it = new Intent(AlarmClock.ACTION_SET_ALARM)
+                .putExtra(AlarmClock.EXTRA_HOUR, h).putExtra(AlarmClock.EXTRA_MINUTES, m)
+                .putExtra(AlarmClock.EXTRA_MESSAGE, label.isEmpty() ? "AFFI" : label)
+                .putExtra(AlarmClock.EXTRA_SKIP_UI, true);
+        return start(it) ? String.format(Locale.ROOT, "alarm %d:%02d laga diya", h, m) : "alarm nahi laga";
+    }
+
+    private static String timer(int sec, String label) {
+        Intent it = new Intent(AlarmClock.ACTION_SET_TIMER)
+                .putExtra(AlarmClock.EXTRA_LENGTH, sec)
+                .putExtra(AlarmClock.EXTRA_MESSAGE, label.isEmpty() ? "AFFI" : label)
+                .putExtra(AlarmClock.EXTRA_SKIP_UI, true);
+        return start(it) ? "timer laga diya" : "timer nahi laga";
+    }
+
+    private static String torch(boolean on) throws Exception {
+        CameraManager cm = (CameraManager) ctx().getSystemService(Context.CAMERA_SERVICE);
+        for (String id : cm.getCameraIdList()) {
+            try { cm.setTorchMode(id, on); return on ? "torch on" : "torch off"; } catch (Exception ignored) { }
+        }
+        return "torch nahi chali";
+    }
+
+    private static String volume(String level) {
+        AudioManager am = (AudioManager) ctx().getSystemService(Context.AUDIO_SERVICE);
+        int st = AudioManager.STREAM_MUSIC, max = am.getStreamMaxVolume(st);
+        String l = level.toLowerCase(Locale.ROOT);
+        if (l.contains("max") || l.contains("full")) am.setStreamVolume(st, max, 0);
+        else if (l.contains("mute") || l.equals("0")) am.setStreamVolume(st, 0, 0);
+        else if (l.contains("down") || l.contains("kam")) am.adjustStreamVolume(st, AudioManager.ADJUST_LOWER, 0);
+        else if (l.matches("\\d+")) am.setStreamVolume(st, Math.min(max, Integer.parseInt(l) * max / 100), 0);
+        else am.adjustStreamVolume(st, AudioManager.ADJUST_RAISE, 0);
+        return "volume " + am.getStreamVolume(st) + "/" + max;
+    }
+
+    private static String settings(String page) {
+        String p = page.toLowerCase(Locale.ROOT), act = Settings.ACTION_SETTINGS;
+        if (p.contains("wifi")) act = Settings.ACTION_WIFI_SETTINGS;
+        else if (p.contains("bluetooth")) act = Settings.ACTION_BLUETOOTH_SETTINGS;
+        else if (p.contains("display") || p.contains("bright")) act = Settings.ACTION_DISPLAY_SETTINGS;
+        else if (p.contains("sound")) act = Settings.ACTION_SOUND_SETTINGS;
+        else if (p.contains("battery")) act = Intent.ACTION_POWER_USAGE_SUMMARY;
+        else if (p.contains("location")) act = Settings.ACTION_LOCATION_SOURCE_SETTINGS;
+        else if (p.contains("data") || p.contains("network")) act = Settings.ACTION_WIRELESS_SETTINGS;
+        else if (p.contains("access")) act = Settings.ACTION_ACCESSIBILITY_SETTINGS;
+        else if (p.contains("app")) act = Settings.ACTION_APPLICATION_SETTINGS;
+        return start(new Intent(act)) ? "settings kholi" : "settings nahi khuli";
+    }
+
+    // ---------------- runs on the main thread, result back to Gemini ----------------
+    public static void runAsync(final JSONObject call, final Callback cb) {
+        main.post(new Runnable() {
+            public void run() {
+                String r;
+                try { r = AffiDo.run(call.optJSONObject("args") == null ? new JSONObject() : call.optJSONObject("args")); }
+                catch (Exception e) { r = "failed: " + e.getMessage(); }
+                cb.done(r);
+            }
+        });
+    }
+
+    public interface Callback { void done(String result); }
+}

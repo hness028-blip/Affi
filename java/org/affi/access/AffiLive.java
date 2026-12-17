@@ -67,7 +67,36 @@ public class AffiLive {
     public static synchronized String takeSaid() {
         String s = said.toString(); said.setLength(0); return s;
     }
-    public static String takeToolCall() { String s = toolCalls.poll(); return s == null ? "" : s; }
+    private static volatile long pyPoll = 0;           // last time Python asked (app on screen)
+    public static String takeToolCall() {
+        pyPoll = System.currentTimeMillis();
+        String s = toolCalls.poll(); return s == null ? "" : s;
+    }
+
+    /** Gemini sometimes sends junk tokens like <ctrl46> for noise: drop them. */
+    private static String clean(String t) {
+        if (t == null) return "";
+        return t.replaceAll("<\\s*/?\\s*ctrl\\d+\\s*>", "").replaceAll("<[a-z_]*\\d*>", "");
+    }
+
+    private static void doTool(final JSONObject c) {
+        final String id = c.optString("id", "");
+        final String name = c.optString("name", "phone_action");
+        final boolean pyHere = System.currentTimeMillis() - pyPoll < 1500;
+        if ("phone_action".equals(name)) {
+            AffiDo.runAsync(c, new AffiDo.Callback() {
+                public void done(String r) {
+                    if ("PY".equals(r)) {
+                        if (pyHere) toolCalls.add(c.toString());
+                        else sendToolResult(id, name, "ye kaam sirf AFFI screen par hota hai");
+                    } else sendToolResult(id, name, r);
+                }
+            });
+            return;
+        }
+        if (pyHere) toolCalls.add(c.toString());
+        else sendToolResult(id, name, "AFFI background mein hai - ye tool AFFI screen kholne par chalega");
+    }
 
     public static synchronized void start(String key, String model, String voice,
                                           String systemText, String toolsJson) {
@@ -145,7 +174,7 @@ public class AffiLive {
             }
             if (m.has("toolCall")) {
                 JSONArray calls = m.getJSONObject("toolCall").optJSONArray("functionCalls");
-                if (calls != null) for (int i = 0; i < calls.length(); i++) toolCalls.add(calls.getJSONObject(i).toString());
+                if (calls != null) for (int i = 0; i < calls.length(); i++) doTool(calls.getJSONObject(i));
                 return;
             }
             JSONObject sc = m.optJSONObject("serverContent");
@@ -154,9 +183,9 @@ public class AffiLive {
                 if (out != null) { try { out.pause(); out.flush(); out.play(); } catch (Exception ignored) { } }
             }
             JSONObject it = sc.optJSONObject("inputTranscription");
-            if (it != null) synchronized (AffiLive.class) { heard.append(it.optString("text")); }
+            if (it != null) synchronized (AffiLive.class) { heard.append(clean(it.optString("text"))); }
             JSONObject ot = sc.optJSONObject("outputTranscription");
-            if (ot != null) synchronized (AffiLive.class) { said.append(ot.optString("text")); }
+            if (ot != null) synchronized (AffiLive.class) { said.append(clean(ot.optString("text"))); }
             JSONObject turn = sc.optJSONObject("modelTurn");
             if (turn != null) {
                 JSONArray parts = turn.optJSONArray("parts");
