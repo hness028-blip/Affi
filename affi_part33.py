@@ -98,23 +98,23 @@ class SRow(ButtonBehavior, Card):
         self.sub = make_label("", 12, MUTED)
         left.add_widget(self.sub)
         self.add_widget(left)
-        self.right = make_label("", 14, CYAN, bold=True, halign="right",
+        self.val_lbl = make_label("", 14, CYAN, bold=True, halign="right",
                                 size_hint_x=None, width=dp(70))
-        self.right.size_hint_x = None
-        self.right.width = dp(70)
-        self.add_widget(self.right)
+        self.val_lbl.size_hint_x = None
+        self.val_lbl.width = dp(70)
+        self.add_widget(self.val_lbl)
         self.refresh()
 
     def refresh(self):
         v = self.value_fn()
         if self.toggle:
             self.sub.text = ""
-            self.right.text = "ON" if v else "OFF"
-            self.right.color = CYAN if v else MUTED
+            self.val_lbl.text = "ON" if v else "OFF"
+            self.val_lbl.color = CYAN if v else MUTED
         else:
             self.sub.text = str(v)
-            self.right.text = ">"
-            self.right.color = MUTED
+            self.val_lbl.text = ">"
+            self.val_lbl.color = MUTED
 
     def on_press(self):
         self.border_color.rgba = (*CYAN, 1)
