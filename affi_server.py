@@ -73,8 +73,16 @@ class AppServer:
             return "server"
         return super().get_key()
 
+    def own_key(self):
+        """The key the user saved in Settings (backup), or ''."""
+        try:
+            k = super().get_key()
+            return "" if k == "server" else (k or "")
+        except Exception:
+            return ""
+
     def pick_models(self, key, ctx):
-        if self.server_on():
+        if self.server_on() and (not key or key == "server"):
             return ["AFFI server"]
         return super().pick_models(key, ctx)
 
@@ -88,6 +96,17 @@ class AppServer:
     def _call_gemini(self, key, system, contents, max_wait=40, fast=True):
         if not self.server_on():
             return super()._call_gemini(key, system, contents, max_wait=max_wait, fast=fast)
+        try:
+            return self._call_server(key, system, contents, max_wait, fast)
+        except Exception as e:
+            # server down / no internet to it: use the user's own key if saved.
+            # Blocked / app off / limit (AFFI:...) are never bypassed.
+            own = self.own_key()
+            if str(e).startswith("AFFI:") or not own:
+                raise
+            return super()._call_gemini(own, system, contents, max_wait=max_wait, fast=fast)
+
+    def _call_server(self, key, system, contents, max_wait=40, fast=True):
         self._spoke_stream = False
         if fast and ANDROID and self.settings.get("speak", True):
             try:

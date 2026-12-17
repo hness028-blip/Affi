@@ -87,8 +87,9 @@ class AppPart2:
         body.add_widget(name_row)
 
         # key (not needed when AFFI runs through the owner's server)
-        if not getattr(self, "server_on", lambda: False)():
-            title("Gemini API key", "Saved: " + self.mask(self.get_key()))
+        if True:   # own key: backup when the server can't be reached
+            title("Apni Gemini key (backup)",
+                  "Saved: " + self.mask(getattr(self, "own_key", self.get_key)()))
             kb = PillButton("Key badlo / Test karo", size_hint_y=None, height=dp(50))
             kb.bind(on_release=lambda *a: (sheet.dismiss(), self.open_key_sheet()))
             body.add_widget(kb)
@@ -205,7 +206,8 @@ class AppPart2:
         box = Card(orientation="vertical", radius=22, fill=SHEET,
                    padding=(dp(18), dp(14)), spacing=dp(10))
         box.add_widget(make_label("Gemini API key", 20, TEXT, bold=True, height=30))
-        status = make_label("Saved key: " + self.mask(self.get_key()), 13, MUTED, height=22)
+        status = make_label("Saved key: " + self.mask(getattr(self, "own_key", self.get_key)()),
+                            13, MUTED, height=22)
         box.add_widget(status)
         key_in = TextInput(text="", multiline=False,
                            hint_text="Key yahan paste karein (AIza...)", font_size=sp(14),

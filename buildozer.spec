@@ -1,5 +1,5 @@
 [app]
-title = AFFI
+title = ShutUp
 package.name = affi
 package.domain = org.affi
 source.dir = .

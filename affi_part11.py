@@ -20,12 +20,12 @@ import threading
 import time
 
 BUILDER = "SHUTUP"
-WELCOME = ("Assalam o Alaikum! AFFI mein khush aamdeed.\n\n"
+WELCOME = ("Assalam o Alaikum! ShutUp mein khush aamdeed.\n\n"
            "Ye app %s ne apni mehnat aur shauq se banayi hai - "
            "taa ke aap ka phone aap ki awaaz par chale.\n\n"
            "Bas bolein: \"WhatsApp kholo\", \"PDF tools\", \"tools dikhao\" "
            "ya koi bhi sawal poochein.\n\n"
-           "Shukriya AFFI download karne ka!\n- %s" % (BUILDER, BUILDER))
+           "Shukriya ShutUp download karne ka!\n- %s" % (BUILDER, BUILDER))
 
 # Pakistan mobile prefixes (the first network a number was given to;
 # if the person moved the number (MNP) it can be on another network now)
@@ -140,7 +140,7 @@ class AppPart11:
         sheet.add_widget(box)
         sheet.open()
         try:
-            self.say("AFFI mein khush aamdeed. Ye app %s ne banayi hai." % BUILDER)
+            self.say("ShutUp mein khush aamdeed. Ye app %s ne banayi hai." % BUILDER)
         except Exception:
             pass
 
@@ -227,7 +227,7 @@ class AppPart11:
         if any(w in t for w in ("kisne banaya", "kis ne banaya", "who made you",
                                 "who built you", "kisne banai", "kis ne banai",
                                 "تمہیں کس نے بنایا", "کس نے بنایا", "developer kaun")):
-            self._t11("AFFI ko %s ne banaya hai." % BUILDER,
+            self._t11("ShutUp ko %s ne banaya hai." % BUILDER,
                       "Mujhe %s ne banaya hai. Wohi mere developer hain." % BUILDER)
             return True
         if t in ("welcome", "about", "about affi", "affi ke baare mein"):

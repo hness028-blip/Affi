@@ -6,7 +6,8 @@
 #   - the MIC button at the bottom is moved up into the top bar, where Mute was,
 #     so the answer box gets that space; it is now a bigger, shiny, hacker-style
 #     rounded square with a neon glow that pulses while she listens
-#   - the 8 buttons change places with every new color
+#   - app shows as ShutUp (top title, big shiny name in the ring); wake word stays AFFI
+#   - the 8 buttons sit under the type box
 from affi_base import *  # noqa
 from affi_widgets import *  # noqa
 from kivy.uix.anchorlayout import AnchorLayout
@@ -14,6 +15,30 @@ from kivy.uix.behaviors import ButtonBehavior
 from kivy.uix.widget import Widget
 from kivy.graphics import Color, RoundedRectangle, Line, Rectangle
 import math
+
+
+# ---------- talk like a human: answer only what was asked ----------
+HUMAN_RULES = (
+    "You are AFFI, the voice assistant inside the ShutUp app (ShutUp was built by SHUTUP), "
+    "on the phone of {name} in Pakistan. He speaks Urdu/Hindi mixed with English. "
+    "Reply in Roman Urdu (Urdu in English letters) unless he speaks English. "
+    "Talk exactly like a real person on a phone call, not like a robot or a search engine: "
+    "answer ONLY what he asked, nothing extra. Most replies are one short sentence; "
+    "use two or three only when he really asks for more. "
+    "Do not repeat his question back, do not explain what you are about to do, "
+    "do not add tips or extra offers, do not end every reply with a question. "
+    "Use natural words like 'achha', 'haan', 'theek hai', 'ji', 'arey' when they fit. "
+    "If you did not understand, just say so in a few words and ask him to say it again. "
+    "Never say you are an AI language model. No markdown, no emojis, no lists - "
+    "your reply is read aloud. "
+)
+try:
+    import affi_base as _b
+    import affi_part2 as _p2
+    _b.BASE_RULES = HUMAN_RULES
+    _p2.BASE_RULES = HUMAN_RULES
+except Exception:
+    pass
 
 
 class HackerMic(ButtonBehavior, Widget):
@@ -84,7 +109,26 @@ class HackerMic(ButtonBehavior, Widget):
                                      (x - dp(3), y + h + dp(3), 1, -1),
                                      (x + w + dp(3), y + h + dp(3), -1, -1)):
                 Line(points=[bx, by + sy * k, bx, by, bx + sx * k, by], width=dp(1.2))
-        self.lbl.color = (*c, 1) if self.active else (0.6, 0.65, 0.7, 1)
+            # the microphone itself (capsule head, holder, stand)
+            cx, cy = x + w / 2.0, y + h / 2.0
+            mc = (*c, 1) if self.active else (0.6, 0.65, 0.7, 1)
+            hw, hh = dp(13), dp(22)
+            hy = cy - dp(1)
+            Color(*mc)
+            RoundedRectangle(pos=(cx - hw / 2, hy), size=(hw, hh), radius=[hw / 2])
+            Color(0.03, 0.04, 0.07, 0.85)
+            for i in range(3):
+                Rectangle(pos=(cx - hw / 2 + dp(3), hy + dp(6) + i * dp(4)),
+                          size=(hw - dp(6), dp(1.3)))
+            Color(*mc)
+            Line(circle=(cx, hy + dp(8), dp(10.5), 90, 270), width=dp(1.6))
+            Line(points=[cx, hy + dp(8) - dp(10.5), cx, hy - dp(9)], width=dp(1.6))
+            Line(points=[cx - dp(7), hy - dp(9), cx + dp(7), hy - dp(9)], width=dp(1.6))
+            if not self.active:
+                Color(1, 0.35, 0.45, 1)
+                Line(points=[x + dp(10), y + dp(10), x + w - dp(10), y + h - dp(10)],
+                     width=dp(2))
+        self.lbl.opacity = 0
         self.lbl.size = (w, h)
         self.lbl.pos = (x, y)
 
@@ -112,11 +156,11 @@ class AppPart21:
                 if bottom.parent is not None:
                     bottom.parent.remove_widget(bottom)
 
-            new = HackerMic(size_hint=(None, None), size=(dp(62), dp(56)))
+            new = HackerMic(size_hint=(None, None), size=(dp(50), dp(62)))
             new.bind(on_release=self.toggle_mic)
             self.mic_btn = mic = new
-            top.height = dp(66)
-            holder = AnchorLayout(size_hint_x=None, width=dp(74))
+            top.height = dp(70)
+            holder = AnchorLayout(size_hint_x=None, width=dp(64))
             holder.add_widget(mic)
             top.add_widget(holder, index=idx)
             mic.set_active(getattr(self, "listening_on", True))
@@ -128,22 +172,18 @@ class AppPart21:
                 pass
 
     def _new_buttons(self):
-        # every color has its own button order: when the color changes,
-        # the buttons change places too
+        # buttons go a little lower: under the type box
         r = super()._new_buttons()
         try:
-            import random
             from kivy.uix.gridlayout import GridLayout
             root = self.input.parent.parent
-            for w in root.children:
+            typebar = self.input.parent
+            for w in list(root.children):
                 if isinstance(w, GridLayout) and any(
                         c.children and getattr(c.children[0], "text", "") == "Calculator"
                         for c in w.children):
-                    kids = list(w.children)
-                    random.Random(str(self.settings.get("theme", ""))).shuffle(kids)
-                    w.clear_widgets()
-                    for k in kids:
-                        w.add_widget(k)
+                    root.remove_widget(w)
+                    root.add_widget(w, index=root.children.index(typebar))
                     break
         except Exception:
             pass
@@ -161,11 +201,36 @@ class AppPart21:
                     w.markup = True
                     w.halign = "center"
                     w.valign = "middle"
-                    w.text = ("[b]%s[/b]\n[size=%d][font=%s][color=%s]>_ by SHUTUP[/color]"
-                              "[/font][/size]" % (ASSISTANT_NAME, int(sp(10)), MONO, hexc))
+                    w.text = ("[b]ShutUp[/b]\n[size=%d][font=%s][color=%s]>_ AI ASSISTANT[/color]"
+                              "[/font][/size]" % (int(sp(9)), MONO, hexc))
                     break
+            # big shiny name in the middle of the ring
+            ring = getattr(self, "ring", None)
+            if ring is not None and ring.parent is not None:
+                for box in ring.parent.children:
+                    for lb in getattr(box, "children", []):
+                        if isinstance(lb, Label) and "AFFI" in lb.text and lb.markup:
+                            lb.text = gradient_text("SHUTUP")
+                            lb.font_size = sp(36)
+                            lb.font_name = MONO
+                            self._p21_name = lb
+                    if self._p21_name_found():
+                        box.size_hint = (0.78, 0.62)
+                        break
+            Clock.schedule_interval(self._p21_shine, 1 / 15.0)
         except Exception:
             pass
+
+    def _p21_name_found(self):
+        return getattr(self, "_p21_name", None) is not None
+
+    def _p21_shine(self, dt):
+        lb = getattr(self, "_p21_name", None)
+        if lb is None:
+            return False
+        import math as _m
+        self._p21_t = getattr(self, "_p21_t", 0) + dt
+        lb.opacity = 0.78 + 0.22 * (0.5 + 0.5 * _m.sin(self._p21_t * 2.4))
 
     def run_command(self, text, original=None):
         t = (text or "").lower().strip(" .!?")
