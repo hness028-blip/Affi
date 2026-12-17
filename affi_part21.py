@@ -15,6 +15,7 @@ from kivy.uix.behaviors import ButtonBehavior
 from kivy.uix.widget import Widget
 from kivy.graphics import Color, RoundedRectangle, Line, Rectangle
 import math
+import re
 
 
 # ---------- talk like a human: answer only what was asked ----------
@@ -209,7 +210,7 @@ class AppPart21:
             if ring is not None and ring.parent is not None:
                 for box in ring.parent.children:
                     for lb in getattr(box, "children", []):
-                        if isinstance(lb, Label) and "AFFI" in lb.text and lb.markup:
+                        if isinstance(lb, Label) and re.sub(r"\[[^\]]*\]", "", lb.text).strip() == "AFFI":
                             lb.text = gradient_text("SHUTUP")
                             lb.font_size = sp(36)
                             lb.font_name = MONO
