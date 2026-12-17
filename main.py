@@ -31,7 +31,7 @@ except Exception:
 
 # extra parts 8 to 15: if the file is there it is added, if not it is skipped
 _EXTRA = []
-for _n in range(15, 7, -1):
+for _n in range(25, 7, -1):
     _name = "affi_part%d" % _n
     try:
         _m = importlib.import_module(_name)
