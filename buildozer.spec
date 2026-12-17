@@ -16,6 +16,7 @@ android.ndk_api = 24
 android.archs = arm64-v8a
 android.accept_sdk_license = True
 android.enable_androidx = True
+android.gradle_dependencies = com.squareup.okhttp3:okhttp:4.12.0
 p4a.branch = v2024.01.21
 android.extra_manifest_xml = extra_manifest.xml
 android.add_src = java
