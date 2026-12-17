@@ -6,6 +6,7 @@
 #   - the MIC button at the bottom is moved up into the top bar, where Mute was,
 #     so the answer box gets that space; it is now a bigger, shiny, hacker-style
 #     rounded square with a neon glow that pulses while she listens
+#   - the 8 buttons change places with every new color
 from affi_base import *  # noqa
 from affi_widgets import *  # noqa
 from kivy.uix.anchorlayout import AnchorLayout
@@ -125,6 +126,28 @@ class AppPart21:
                 write_crash("part21 move mic failed")
             except Exception:
                 pass
+
+    def _new_buttons(self):
+        # every color has its own button order: when the color changes,
+        # the buttons change places too
+        r = super()._new_buttons()
+        try:
+            import random
+            from kivy.uix.gridlayout import GridLayout
+            root = self.input.parent.parent
+            for w in root.children:
+                if isinstance(w, GridLayout) and any(
+                        c.children and getattr(c.children[0], "text", "") == "Calculator"
+                        for c in w.children):
+                    kids = list(w.children)
+                    random.Random(str(self.settings.get("theme", ""))).shuffle(kids)
+                    w.clear_widgets()
+                    for k in kids:
+                        w.add_widget(k)
+                    break
+        except Exception:
+            pass
+        return r
 
     def _p21_title(self, top):
         # top title: "AFFI" with a small stylish "by SHUTUP" tag under it
