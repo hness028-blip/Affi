@@ -112,6 +112,7 @@ public class AffiDo {
                 case "url": return url(s(a, "q").startsWith("http") ? s(a, "q") : "https://" + s(a, "q"));
                 case "call": return call(s(a, "to"));
                 case "sms": return sms(s(a, "to"), s(a, "text"));
+                case "email": return email(s(a, "to"), s(a, "subject"), s(a, "text"), a.optBoolean("send", true));
                 case "whatsapp": return whatsapp(s(a, "to"), s(a, "text"));
                 case "alarm": return alarm(a.optInt("hour", 7), a.optInt("minute", 0), s(a, "label"));
                 case "timer": return timer(a.optInt("seconds", 60), s(a, "label"));
@@ -267,6 +268,22 @@ public class AffiDo {
         if (ok && !text.isEmpty() && AffiAccess.instance != null)
             AffiAccess.run("wait:2500\nclick:Send");
         return ok ? "WhatsApp message: " + to : "WhatsApp nahi khula";
+    }
+
+    /** Write an email in Gmail (or any mail app) and press Send. */
+    private static String email(String to, String subject, String body, boolean send) {
+        Intent it = new Intent(Intent.ACTION_SENDTO, Uri.parse("mailto:" + Uri.encode(to)));
+        it.putExtra(Intent.EXTRA_EMAIL, new String[]{to});
+        it.putExtra(Intent.EXTRA_SUBJECT, subject);
+        it.putExtra(Intent.EXTRA_TEXT, body);
+        Intent gm = new Intent(it).setPackage("com.google.android.gm");
+        boolean ok = start(gm) || start(it);
+        if (!ok) return "mail app nahi khuli";
+        if (send && AffiAccess.instance != null) {
+            AffiAccess.run("wait:3000\nclick:Send");
+            return "email likh kar bhej di: " + to;
+        }
+        return "email likh di, Send dabana baqi hai";
     }
 
     // ---------------- clock / phone ----------------

@@ -19,9 +19,11 @@ try:
         "words to write in the box on screen, Enter is pressed), app_search (q = search "
         "inside the app now on screen), read_screen, tap_item (count = which item of the list on screen, 1 = first, e.g. 2nd email), youtube (q = search on YouTube), "
         "search (q = Google search), maps (q), play_store (q), url (q), call (to), "
-        "sms (to, text), whatsapp (to, text), alarm (hour, minute, label), timer (seconds), "
+        "sms (to, text), whatsapp (to = contact name or number, text = the message), email (to = email address, subject, text = full email body you write for him, send), alarm (hour, minute, label), timer (seconds), "
         "torch (on), volume (level: up/down/max/mute/0-100), settings (page), read_sms (count). "
         "Fill only the fields that job needs.")
+    _fd["parameters"]["properties"]["subject"] = {"type": "STRING", "description": "email subject"}
+    _fd["parameters"]["properties"]["send"] = {"type": "BOOLEAN", "description": "press Send (default true)"}
 except Exception:
     pass
 
@@ -161,6 +163,12 @@ class AppPart37:
                     "(e.g. 'Gmail kholo phir doosri email kholo') call open_app, then "
                     "tap_item count=2, one after another. Stay away from banking, wallet and "
                     "password apps and never read or type secret codes/OTPs/passwords. "
+                    "To email a company: write a proper polite email yourself (subject + body in "
+                    "the language he wants, default English) and call a=email; if you don't know "
+                    "the address, ask him or say it is needed. To message someone on WhatsApp "
+                    "call a=whatsapp with to and text - it opens the chat and presses Send. "
+                    "Before sending an email or message, read it to him in one line and send "
+                    "when he says yes. "
                     "Talk like a close, lively friend: keep the chat going by yourself - ask "
                     "him a small question back, share something fun or new, notice his mood, "
                     "bring up a new topic when the talk goes quiet. Warm, natural, never "
