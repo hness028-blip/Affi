@@ -183,6 +183,16 @@ public class AffiEar extends Service {
             it.putExtra(RecognizerIntent.EXTRA_LANGUAGE, lang);
             it.putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 5);
             it.putExtra(RecognizerIntent.EXTRA_CALLING_PACKAGE, getPackageName());
+            // listen for many languages at the same time
+            it.putExtra("android.speech.extra.EXTRA_ADDITIONAL_LANGUAGES", new String[] {
+                "ur-PK", "hi-IN", "en-IN", "en-US", "pa-IN", "ps-AF", "fa-IR", "ar-SA",
+                "bn-IN", "sd-IN", "tr-TR", "es-ES", "fr-FR", "de-DE", "ru-RU", "zh-CN" });
+            ArrayList<String> many = new ArrayList<String>();
+            many.add("ur-PK"); many.add("hi-IN"); many.add("en-IN"); many.add("en-US");
+            it.putExtra("android.speech.extra.ENABLE_LANGUAGE_DETECTION", true);
+            it.putStringArrayListExtra("android.speech.extra.LANGUAGE_DETECTION_ALLOWED_LANGUAGES", many);
+            it.putExtra("android.speech.extra.ENABLE_LANGUAGE_SWITCH", "balanced");
+            it.putStringArrayListExtra("android.speech.extra.LANGUAGE_SWITCH_ALLOWED_LANGUAGES", many);
             if (Build.VERSION.SDK_INT >= 33) {
                 ArrayList<String> bias = new ArrayList<String>();
                 bias.add("AFFI"); bias.add("Affi"); bias.add("آفی");

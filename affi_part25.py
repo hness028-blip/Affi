@@ -42,7 +42,11 @@ class AppPart25:
         try:
             q = getattr(self, "_p25_q", "")
             if q and time.time() - getattr(self, "_p25_at", 0) < 60:
-                self.heard_lbl.text = "Suna: %s\n> %s" % (q, text)
+                try:
+                    ml = self.mic_lang()
+                except Exception:
+                    ml = ""
+                self.heard_lbl.text = "Suna (%s): %s\n> %s" % (ml, q, text)
         except Exception:
             pass
         return r
