@@ -38,6 +38,52 @@ CLICK_RE = re.compile(r"^(.+?)\s+(?:kholo|khol do|open karo|open)\s+(?:aur|phir|
                       r"(.+?)\s+(?:dabao|daba do|click karo|click|press karo|press|par click karo)$",
                       re.I | re.S)
 
+# ---- open ANY app when the mic gives Urdu script ("کیلکولیٹر کھولو") ----
+# Urdu and English names are turned into a consonant "skeleton" and compared,
+# so کیلکولیٹر == calculator, ٹرمکس == termux, انسٹاگرام == instagram.
+_LAT = {"c": "k", "k": "k", "q": "k", "g": "g", "s": "s", "z": "s", "x": "ks", "t": "t",
+        "d": "d", "p": "p", "b": "b", "f": "f", "m": "m", "n": "n", "l": "l", "r": "r",
+        "j": "j"}
+_UR = {"ک": "k", "ق": "k", "گ": "g", "س": "s", "ص": "s", "ث": "s", "ز": "s", "ذ": "s",
+       "ض": "s", "ظ": "s", "ت": "t", "ٹ": "t", "ط": "t", "د": "d", "ڈ": "d", "پ": "p",
+       "ب": "b", "ف": "f", "م": "m", "ن": "n", "ں": "n", "ل": "l", "ر": "r", "ڑ": "r",
+       "ج": "j", "چ": "ch", "ش": "sh", "خ": "k", "غ": "g"}
+_UR_VERBS = ("کھول دو", "کھولیں", "کھولو", "کھول", "اوپن کرو", "اوپن کریں", "اوپن",
+             "چلا دو", "چلاؤ", "ایپلیکیشن", "ایپ", "کو", "ذرا", "پلیز", "میری", "میرا",
+             "کر دو", "کرو", "دو")
+
+
+def name_skeleton(text):
+    s = text.lower().replace("chr", "kr").replace("ph", "f").replace("sh", "\x01") \
+        .replace("ch", "\x02")
+    out = ""
+    for ch in s:
+        if ch == "\x01":
+            out += "sh"
+        elif ch == "\x02":
+            out += "ch"
+        else:
+            out += _LAT.get(ch, _UR.get(ch, ""))
+    res = ""
+    for ch in out:
+        if not res or res[-1] != ch:
+            res += ch
+    return res
+
+
+def urdu_open_name(text):
+    """'کیلکولیٹر کھولو' -> 'کیلکولیٹر' ; None if it is not an open-app command."""
+    if not any("\u0600" <= c <= "\u06ff" for c in text):
+        return None
+    if not any(v in text for v in ("کھول", "اوپن", "چلا")):
+        return None
+    name = " " + text + " "
+    for v in _UR_VERBS:
+        name = name.replace(" " + v + " ", " ")
+    name = " ".join(name.split())
+    return name if 1 <= len(name.split()) <= 3 else None
+
+
 try:
     import affi_part8 as _p8
     _p8.URDU_WORDS.extend([("لکھو", "likho"), ("لکھ دو", "likho"), ("اور", "aur"),
@@ -65,12 +111,43 @@ class AppPart15:
                 self._p15_key_box()
             return
         try:
+            if self._open_by_sound(raw):
+                return
+        except Exception as e:
+            write_crash("urdu open: " + str(e))
+        try:
             if self._acc_handle(t, raw):
                 return
         except Exception as e:
             self.heard_lbl.text = "> accessibility error: " + str(e)[:60]
             return
         return super().run_command(text, original)
+
+    def _open_by_sound(self, raw):
+        name = urdu_open_name(raw)
+        if not name or not ANDROID:
+            return False
+        want = name_skeleton(name)
+        if len(want) < 2:
+            return False
+        if not self.app_list:
+            self.app_list = self.load_apps()
+        import difflib
+        best, score = None, 0.0
+        for label, pkg in (self.app_list or {}).items():
+            sk = name_skeleton(label)
+            if not sk:
+                continue
+            r = difflib.SequenceMatcher(None, want, sk).ratio()
+            if len(want) >= 3 and (want in sk or sk in want):
+                r = max(r, 0.85)
+            if r > score:
+                best, score = (label, pkg), r
+        if best and score >= 0.8:
+            self.heard_lbl.text = "> %s khol rahi hoon" % best[0]
+            self.open_app(best[0], best[1])
+            return True
+        return False
 
     # ---------- accessibility: work inside other apps ----------
     def _acc(self):
