@@ -26,10 +26,30 @@ def strip_wake(text):
             if i >= 0 and (best is None or i < best[0]):
                 best = (i, len(w) + 2)
     if best is None:
+        # fuzzy: the mic may write AFFI in many ways (آفی, عافی, aafee, afi...).
+        # If the first word (or the one after hey/oye/ok) sounds like "f", it is AFFI.
+        words = (text or "").strip().split()
+        try:
+            from affi_part15 import name_skeleton
+        except Exception:
+            name_skeleton = None
+        if name_skeleton and words:
+            for i in range(min(2, len(words))):
+                w = words[i].strip(",،!?.")
+                if i == 1 and words[0].lower().strip(",،!?.") not in (
+                        "hey", "hi", "oye", "ok", "okay", "ہے", "اوئے", "ہیلو", "hello"):
+                    break
+                if name_skeleton(w) in ("f", "ff", "fh") and len(w) <= 6 and \
+                        w.lower() not in ("fee", "fi", "if", "of", "off", "fa", "fo", "phi",
+                                          "pe", "par", "ifa", "uff", "اف", "فی"):
+                    return True, " ".join(words[i + 1:]).strip(" ,،!?.")
         return False, text
     i, n = best
-    rest = (t[:i] + " " + t[i + n:]).strip(" ,،!?.")
-    return True, " ".join(rest.split())
+    rest = " ".join((t[:i] + " " + t[i + n:]).strip(" ,،!?.").split())
+    for g in ("hey ", "hi ", "oye ", "ok ", "okay ", "hello ", "ہیلو ", "اوئے "):
+        if rest.lower().startswith(g):
+            rest = rest[len(g):]
+    return True, rest
 
 
 class AppPart17:
@@ -57,9 +77,10 @@ class AppPart17:
         if found or awake:
             self._wake_up()
             return super().on_heard(rest if found else raw)
-        # not for AFFI: ignore quietly and keep listening
+        # not for AFFI: ignore quietly and keep listening, but show what was heard
         try:
             self.mic_state_lbl.text = "Sun rahi hoon... ('AFFI' bol kar baat karein)"
+            self.heard_lbl.text = "> (suna, jawab nahi diya - 'AFFI' nahi bola): " + raw[:80]
         except Exception:
             pass
         Clock.schedule_once(lambda dt: self.restart_listening(), 0.3)
