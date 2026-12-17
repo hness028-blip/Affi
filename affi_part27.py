@@ -30,12 +30,14 @@ class AppPart27:
 
     def mic_lang(self):
         lang = self.settings.get("lang", "en-IN")
-        if lang == "en-IN":                         # Roman Urdu
+        if lang == "hinglish":
+            return "hi-IN"
+        if lang in ("en-IN", "auto"):               # Roman Urdu / Auto
             return CHAIN[min(getattr(self, "_p27_idx", 0), len(CHAIN) - 1)]
         return lang
 
     def on_mic_error(self, code):
-        if code in (12, 13) and self.settings.get("lang", "en-IN") == "en-IN":
+        if code in (12, 13) and self.settings.get("lang", "en-IN") in ("en-IN", "auto"):
             self._p27_fails = getattr(self, "_p27_fails", 0) + 1
             try:
                 self._p22_mark_off()

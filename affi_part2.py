@@ -14,9 +14,24 @@ LANG_REPLY = {
     "hi-IN": "IMPORTANT: Always reply in Hindi, written in Devanagari script (हिन्दी).",
     "fa-IR": "IMPORTANT: Always reply in Persian (Farsi), written in Persian script (فارسی).",
     "en-US": "IMPORTANT: Always reply in simple English.",
+    "auto": "IMPORTANT: Reply in the same language he speaks in this message (Urdu/Hindi "
+            "speech -> Roman Urdu; English -> English; Pashto -> Pashto; any other language "
+            "-> that language in its own script).",
+    "hinglish": "IMPORTANT: Reply in Hinglish: Roman Hindi/Urdu mixed naturally with English words.",
+    "bn-IN": "IMPORTANT: Always reply in Bengali (বাংলা).",
+    "ne-NP": "IMPORTANT: Always reply in Nepali (नेपाली).",
+    "es-ES": "IMPORTANT: Always reply in Spanish.",
+    "ru-RU": "IMPORTANT: Always reply in Russian (Русский).",
+    "pt-BR": "IMPORTANT: Always reply in Portuguese.",
+    "ja-JP": "IMPORTANT: Always reply in Japanese (日本語).",
+    "tr-TR": "IMPORTANT: Always reply in Turkish.",
+    "id-ID": "IMPORTANT: Always reply in Indonesian (Bahasa Indonesia).",
 }
 LANG_NAMES = {"en-IN": "Roman Urdu", "ur-PK": "Urdu", "hi-IN": "Hindi",
-              "fa-IR": "Farsi", "en-US": "English"}
+              "fa-IR": "Farsi", "en-US": "English", "auto": "Auto", "hinglish": "Hinglish",
+              "bn-IN": "Bengali", "ne-NP": "Nepali", "es-ES": "Spanish", "ru-RU": "Russian",
+              "pt-BR": "Portuguese", "ja-JP": "Japanese", "tr-TR": "Turkish",
+              "id-ID": "Indonesian"}
 
 class AppPart2:
     # ---------- settings screen ----------
@@ -101,8 +116,12 @@ class AppPart2:
 
         # language
         title("Sunne ki zabaan", "Mic aapki baat kis zabaan mein samjhe")
-        choice("lang", ["en-IN", "ur-PK", "hi-IN", "fa-IR", "en-US", "pa-IN", "ps-AF", "ar-SA"],
-               ["Roman Urdu", "Urdu", "Hindi", "Farsi", "English", "Punjabi", "Pashto", "Arabic"],
+        choice("lang", ["auto", "en-IN", "ur-PK", "hinglish", "en-US", "hi-IN", "pa-IN", "ps-AF",
+                        "fa-IR", "ar-SA", "bn-IN", "ne-NP", "es-ES", "ru-RU", "pt-BR", "ja-JP",
+                        "tr-TR", "id-ID"],
+               ["Auto (khud pehchane)", "Roman Urdu", "Urdu", "Hinglish", "English", "Hindi",
+                "Punjabi", "Pashto", "Farsi", "Arabic", "Bengali", "Nepali", "Spanish",
+                "Russian", "Portuguese", "Japanese", "Turkish", "Indonesian"],
                after=lambda v: self.language_changed(v))
 
         # speed

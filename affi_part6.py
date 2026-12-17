@@ -337,7 +337,7 @@ class AppPart6:
             "ur-PK": [("ur", "PK"), ("ur", "IN"), ("hi", "IN")],
             "hi-IN": [("hi", "IN"), ("en", "IN")],
             "fa-IR": [("fa", "IR"), ("fa", "")],
-        }.get(want, [("en", "IN"), ("en", "US")])
+        }.get(want, ([(want[:2], want[3:])] if "-" in want else []) + [("en", "IN"), ("en", "US")])
         for lang, country in tries:
             try:
                 r = self.tts.setLanguage(Locale(lang, country))

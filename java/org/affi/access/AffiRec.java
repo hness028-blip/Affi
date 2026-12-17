@@ -27,6 +27,16 @@ public class AffiRec {
     public static volatile String error = "";
     private static Thread worker;
 
+    private static volatile double sensMult = 2.8;
+    private static volatile int sensMin = 450;
+
+    /** 0 = low (only loud, close talk), 1 = normal, 2 = high (hears soft voice). */
+    public static void setSensitivity(int level) {
+        if (level <= 0) { sensMult = 3.6; sensMin = 700; }
+        else if (level >= 2) { sensMult = 2.0; sensMin = 260; }
+        else { sensMult = 2.8; sensMin = 450; }
+    }
+
     public static String state() { return st; }
     public static int level() { return level; }
 
@@ -86,7 +96,7 @@ public class AffiRec {
                     floor = floor == 0 ? rms : floor * 0.8 + rms * 0.2;
                     continue;
                 }
-                double loud = Math.max(floor * 2.8, 450);
+                double loud = Math.max(floor * sensMult, sensMin);
                 if (!talking) {
                     waitedMs += 20;
                     pre.write(bytes, 0, bytes.length);
