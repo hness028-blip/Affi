@@ -11,6 +11,9 @@
 #     - "stop now" is only sent while the mic is really listening
 #     - error 5 / 8: the mic is quietly rebuilt and started again; the error
 #       is only shown if it keeps happening many times in a row
+#     - AFFI no longer "talks to herself": what she hears while she is still
+#       speaking, or words matching what she just said, are ignored
+#     - while sleeping, other people's talk is not printed on the screen
 from affi_base import *  # noqa
 from affi_widgets import *  # noqa
 import time
@@ -90,7 +93,55 @@ class AppPart22:
 
     def on_heard(self, text):
         self._p22_mark_off()
-        return super().on_heard(text)
+        raw = (text or "").strip()
+        # AFFI heard her OWN voice (still speaking, or just finished): ignore it
+        if raw and self._p22_own_voice(raw):
+            self.restart_listening()
+            return None
+        awake_before = self._p22_awake()
+        r = super().on_heard(text)
+        # while sleeping, other people's talk is not shown on screen any more
+        if raw and not awake_before and not self._p22_awake():
+            try:
+                self.heard_lbl.text = "> So rahi hoon - 'AFFI' bol kar jagayen"
+            except Exception:
+                pass
+        return r
+
+    def _p22_awake(self):
+        try:
+            if not self.settings.get("wake_word", True):
+                return True
+            return self._is_awake()
+        except Exception:
+            return True
+
+    def _p22_own_voice(self, heard):
+        speaking = False
+        try:
+            speaking = bool(self.tts is not None and self.tts.isSpeaking())
+        except Exception:
+            pass
+        if speaking or getattr(self, "_gv_busy", False):
+            return True
+        if time.time() - getattr(self, "_p22_said_at", 0) > 25:
+            return False
+        said = set(getattr(self, "_p22_said", "").lower().split())
+        words = [w for w in heard.lower().split() if len(w) > 1]
+        if len(words) < 2 or not said:
+            return False
+        same = sum(1 for w in words if w in said)
+        return same >= 0.6 * len(words)
+
+    def say(self, text):
+        self._p22_said = str(text or "")
+        self._p22_said_at = time.time()
+        return super().say(text)
+
+    def _speak(self, text, queue_mode):
+        self._p22_said = (getattr(self, "_p22_said", "") + " " + str(text or ""))[-600:]
+        self._p22_said_at = time.time()
+        return super()._speak(text, queue_mode)
 
     @run_on_ui_thread
     def _p22_rebuild(self):
