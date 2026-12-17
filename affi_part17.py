@@ -60,8 +60,42 @@ class AppPart17:
     def _wake_up(self, seconds=AWAKE_SECONDS):
         self._awake_until = time.time() + seconds
 
+    # ---- echo guard: never answer AFFI's own voice coming back into the mic ----
+    def _speak(self, text, queue_mode):
+        self._last_spoken = (getattr(self, "_last_spoken", "") + " " + str(text or ""))[-600:] \
+            if queue_mode else str(text or "")
+        self._last_spoken_at = time.time()
+        return super()._speak(text, queue_mode)
+
+    def _is_echo(self, heard):
+        said = getattr(self, "_last_spoken", "")
+        if not said or time.time() - getattr(self, "_last_spoken_at", 0) > 25:
+            return False
+        import difflib
+        h, s = heard.lower(), said.lower()
+        if h in s:
+            return True
+        hw = set(h.split())
+        if len(hw) >= 3 and len(hw & set(s.split())) >= 0.6 * len(hw):
+            return True
+        if difflib.SequenceMatcher(None, h, s[-len(h) * 2:]).ratio() > 0.6:
+            return True
+        # heard in Urdu script, spoken in Roman: compare how they sound
+        try:
+            from affi_part15 import name_skeleton
+            hs, ss = name_skeleton(h), name_skeleton(s)
+            if len(hs) >= 6 and (hs in ss or difflib.SequenceMatcher(
+                    None, hs, ss[-len(hs) * 2:]).ratio() > 0.65):
+                return True
+        except Exception:
+            pass
+        return False
+
     def on_heard(self, text):
         raw = (text or "").strip()
+        if raw and self._is_echo(raw):
+            Clock.schedule_once(lambda dt: self.restart_listening(), 0.5)
+            return
         if not raw or not self._wake_on():
             if raw:
                 self._wake_up()
