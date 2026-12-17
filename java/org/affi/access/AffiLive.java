@@ -46,6 +46,17 @@ public class AffiLive {
     private static final StringBuilder said = new StringBuilder();
     private static final ConcurrentLinkedQueue<String> toolCalls = new ConcurrentLinkedQueue<String>();
 
+    // real-time tuning (set from Python before start)
+    private static volatile int silenceMs = 700;       // how long a pause ends your sentence
+    private static volatile int sensitivity = 1;       // 0 low, 1 normal, 2 high
+    private static volatile boolean advanced = true;   // fine voice-detection + long calls
+
+    public static void configure(int silence, int sens, boolean adv) {
+        silenceMs = Math.max(200, Math.min(3000, silence));
+        sensitivity = sens;
+        advanced = adv;
+    }
+
     public static String state() { return st; }
     public static int level() { return level; }
     public static long lastTalk() { return lastTalk; }
@@ -103,6 +114,18 @@ public class AffiLive {
             setup.put("generationConfig", gen);
             setup.put("systemInstruction", new JSONObject().put("parts",
                     new JSONArray().put(new JSONObject().put("text", systemText))));
+            if (advanced) {
+                JSONObject aad = new JSONObject()
+                        .put("startOfSpeechSensitivity", sensitivity >= 1 ? "START_SENSITIVITY_HIGH" : "START_SENSITIVITY_LOW")
+                        .put("endOfSpeechSensitivity", sensitivity >= 2 ? "END_SENSITIVITY_HIGH" : "END_SENSITIVITY_LOW")
+                        .put("prefixPaddingMs", 120)
+                        .put("silenceDurationMs", silenceMs);
+                setup.put("realtimeInputConfig", new JSONObject()
+                        .put("automaticActivityDetection", aad)
+                        .put("activityHandling", "START_OF_ACTIVITY_INTERRUPTS"));
+                setup.put("contextWindowCompression", new JSONObject()
+                        .put("slidingWindow", new JSONObject()));
+            }
             setup.put("inputAudioTranscription", new JSONObject());
             setup.put("outputAudioTranscription", new JSONObject());
             if (toolsJson != null && toolsJson.length() > 2) setup.put("tools", new JSONArray(toolsJson));
@@ -193,7 +216,7 @@ public class AffiLive {
             rec.startRecording();
             micThread = new Thread(new Runnable() {
                 public void run() {
-                    byte[] buf = new byte[3200];                    // 100 ms
+                    byte[] buf = new byte[1280];                    // 40 ms, faster reaction
                     while (running && rec != null) {
                         int n = rec.read(buf, 0, buf.length);
                         if (n <= 0) continue;
