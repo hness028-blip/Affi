@@ -112,6 +112,7 @@ public class AffiDo {
                 case "url": return url(s(a, "q").startsWith("http") ? s(a, "q") : "https://" + s(a, "q"));
                 case "call": return call(s(a, "to"));
                 case "sms": return sms(s(a, "to"), s(a, "text"));
+                case "message": return message(s(a, "name"), s(a, "to"), s(a, "text"));
                 case "email": return email(s(a, "to"), s(a, "subject"), s(a, "text"), a.optBoolean("send", true));
                 case "whatsapp": return whatsapp(s(a, "to"), s(a, "text"));
                 case "alarm": return alarm(a.optInt("hour", 7), a.optInt("minute", 0), s(a, "label"));
@@ -268,6 +269,21 @@ public class AffiDo {
         if (ok && !text.isEmpty() && AffiAccess.instance != null)
             AffiAccess.run("wait:2500\nclick:Send");
         return ok ? "WhatsApp message: " + to : "WhatsApp nahi khula";
+    }
+
+    /** Message anyone in ANY chat app (Messenger, Instagram, Telegram, IMO, Snapchat ...):
+     *  open app -> its search -> type the name -> open first result -> write -> Send. */
+    private static String message(String app, String to, String text) {
+        String a = app.toLowerCase(Locale.ROOT);
+        if (a.isEmpty() || a.contains("whatsapp")) return whatsapp(to, text);
+        if (a.equals("sms") || a.contains("message") && !a.contains("messenger")) return sms(to, text);
+        if (AffiAccess.instance == null) return "Accessibility (AFFI) on nahi hai";
+        String r = openApp(app);
+        if (!r.startsWith("opened")) return r;
+        AffiAccess.run("wait:2500\nclick:Search\nwait:900\ntype:" + to.replace("\n", " ")
+                + "\nwait:1800\nclick:" + to + "\nwait:2000\ntype:" + text.replace("\n", " ")
+                + "\nwait:500\nclick:Send");
+        return app + " mein " + to + " ko message bhej rahi hoon (kuch second)";
     }
 
     /** Write an email in Gmail (or any mail app) and press Send. */

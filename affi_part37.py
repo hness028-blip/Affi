@@ -19,7 +19,7 @@ try:
         "words to write in the box on screen, Enter is pressed), app_search (q = search "
         "inside the app now on screen), read_screen, tap_item (count = which item of the list on screen, 1 = first, e.g. 2nd email), youtube (q = search on YouTube), "
         "search (q = Google search), maps (q), play_store (q), url (q), call (to), "
-        "sms (to, text), whatsapp (to = contact name or number, text = the message), email (to = email address, subject, text = full email body you write for him, send), alarm (hour, minute, label), timer (seconds), "
+        "sms (to, text), whatsapp (to = contact name or number, text = the message), message (name = any chat app like Messenger/Instagram/Telegram/IMO/Snapchat, to = person's name, text), email (to = email address, subject, text = full email body you write for him, send), alarm (hour, minute, label), timer (seconds), "
         "torch (on), volume (level: up/down/max/mute/0-100), settings (page), read_sms (count). "
         "Fill only the fields that job needs.")
     _fd["parameters"]["properties"]["subject"] = {"type": "STRING", "description": "email subject"}
@@ -167,6 +167,8 @@ class AppPart37:
                     "the language he wants, default English) and call a=email; if you don't know "
                     "the address, ask him or say it is needed. To message someone on WhatsApp "
                     "call a=whatsapp with to and text - it opens the chat and presses Send. "
+                    "For any other chat app use a=message with name=app. If he did not say who "
+                    "to send to or what to say, ask him first (name or number, then the message). "
                     "Before sending an email or message, read it to him in one line and send "
                     "when he says yes. "
                     "Talk like a close, lively friend: keep the chat going by yourself - ask "
