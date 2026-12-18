@@ -194,10 +194,21 @@ class AppPart63:
     # ------------------------------------------------------------ home stats box
     def on_start(self):
         r = super().on_start()
+        Clock.schedule_once(lambda dt: self._p63_dedupe(), 4)
         Clock.schedule_once(lambda dt: self._p63_listen(), 3)
         Clock.schedule_interval(lambda dt: self._p63_tick(), 10)
         Clock.schedule_once(lambda dt: self._p63_tick(), 6)
         return r
+
+    def _p63_dedupe(self):
+        """The ring showed LISTENING twice (spaced line + small line): hide the small one when it repeats."""
+        try:
+            lbl = self.status_lbl
+            fix = lambda inst, val: setattr(inst, "opacity", 0 if "LISTENING" in (val or "") else 1)
+            lbl.bind(text=fix)
+            fix(lbl, lbl.text)
+        except Exception:
+            pass
 
     def _p63_tick(self):
         try:
