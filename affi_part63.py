@@ -80,24 +80,12 @@ class AppPart63:
         try:
             BA = autoclass("android.bluetooth.BluetoothAdapter")
             ad = BA.getDefaultAdapter()
-            devs = list(ad.getBondedDevices().toArray()) if ad is not None else []
-            # connected ones first, then the ones whose name matches the audio device
-            def rank(dv):
+            devs = ad.getBondedDevices().toArray() if ad is not None else []
+            for dv in devs:
                 dn = str(dv.getName() or "")
-                r = 0
                 if dn and (dn == name or dn in name or name in dn):
-                    r -= 2
-                if self._p63_call(dv, "isConnected") is True:
-                    r -= 1
-                return r
-            devs.sort(key=rank)
-            good = [d for d in devs if rank(d) < 0] or devs
-            for dv in good[:6]:
-                info["mac"] = info["mac"] or str(dv.getAddress() or "")
-                lv = self._p63_level(dv)
-                if lv is not None:
-                    info["battery"] = lv
                     info["mac"] = str(dv.getAddress() or "")
+                    info["battery"] = self._p63_level(dv)
                     break
         except Exception as e:
             self._p63_err = str(e)[:80]
@@ -108,41 +96,12 @@ class AppPart63:
                     break
         return info
 
-    def _p63_call(self, dv, meth, *args):
-        try:
-            m = dv.getClass().getMethod(meth)
-            return m.invoke(dv)
-        except Exception:
-            pass
-        try:
-            m = dv.getClass().getDeclaredMethod(meth)
-            m.setAccessible(True)
-            return m.invoke(dv)
-        except Exception:
-            return None
-
     def _p63_level(self, dv):
-        """Battery % of a bonded device: standard value, then the earbuds' own (left/right/case) values."""
         try:
-            v = self._p63_call(dv, "getBatteryLevel")
-            if v is not None:
-                lv = int(str(v))
-                if 0 <= lv <= 100:
-                    return lv
-        except Exception:
-            pass
-        try:
-            Integer = autoclass("java.lang.Integer")
-            m = dv.getClass().getMethod("getMetadata", Integer.TYPE)
-            vals = []
-            for key in (10, 11):                       # untethered left / right bud
-                r = m.invoke(dv, Integer(key))
-                if r is not None:
-                    t = "".join(chr(b & 0xFF) for b in r).strip()
-                    if t.isdigit() and 0 < int(t) <= 100:
-                        vals.append(int(t))
-            if vals:
-                return min(vals)
+            m = dv.getClass().getMethod("getBatteryLevel")
+            lv = int(str(m.invoke(dv)))
+            if 0 <= lv <= 100:
+                return lv
         except Exception:
             pass
         return None
@@ -165,29 +124,6 @@ class AppPart63:
                     pass
             self._p63_rx = BroadcastReceiver(got, actions=["android.bluetooth.device.action.BATTERY_LEVEL_CHANGED"])
             self._p63_rx.start()
-            # headset vendor events (many earbuds send "+IPHONEACCEV" / "+XEVENT=BATTERY")
-            def vend(ctx, intent):
-                try:
-                    args = intent.getExtras().get("android.bluetooth.headset.extra.VENDOR_SPECIFIC_HEADSET_EVENT_ARGS")
-                    cmd = str(intent.getStringExtra("android.bluetooth.headset.extra.VENDOR_SPECIFIC_HEADSET_EVENT_CMD") or "")
-                    dv = intent.getParcelableExtra("android.bluetooth.device.extra.DEVICE")
-                    a = [str(x) for x in (args or [])]
-                    lv = None
-                    if "IPHONEACCEV" in cmd and len(a) >= 3:
-                        for i in range(1, len(a) - 1, 2):
-                            if a[i] == "1":
-                                lv = (int(a[i + 1]) + 1) * 10
-                    elif "XEVENT" in cmd and a and a[0].upper().startswith("BATTERY"):
-                        lv = int(a[1])
-                    if lv is not None and dv is not None and 0 <= lv <= 100:
-                        self._p63_bcast[str(dv.getName() or "")] = min(lv, 100)
-                except Exception:
-                    pass
-            cats = ["android.bluetooth.headset.intent.category.companyid.%d" % c
-                    for c in (76, 911, 85, 117, 10, 6, 15, 224, 1117)]
-            self._p63_rx2 = BroadcastReceiver(
-                vend, actions=["android.bluetooth.headset.action.VENDOR_SPECIFIC_HEADSET_EVENT"], categories=cats)
-            self._p63_rx2.start()
         except Exception:
             self._p63_rx = None
 
