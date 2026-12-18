@@ -34,6 +34,7 @@ try:
                 Line(points=[cx - r * 0.55, cy + r * 0.55, cx + r * 0.55, cy - r * 0.55], width=dp(2.4))
 
     _p38.BigMic._draw = _slash_draw
+    _p38.BigMic._slash_draw = _slash_draw   # Kivy Clock looks the method up by its own name
 except Exception:
     pass
 
