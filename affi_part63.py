@@ -40,6 +40,22 @@ def _fmt(x):
 
 class AppPart63:
 
+    def on_start(self):
+        r = super().on_start()
+        from kivy.clock import Clock
+        Clock.schedule_once(lambda dt: self._p63_dedupe(), 4)
+        return r
+
+    def _p63_dedupe(self):
+        """The ring showed LISTENING twice: hide the small status line while it repeats the big one."""
+        try:
+            lbl = self.status_lbl
+            fix = lambda inst, val: setattr(inst, "opacity", 0 if "LISTENING" in (val or "") else 1)
+            lbl.bind(text=fix)
+            fix(lbl, lbl.text)
+        except Exception:
+            pass
+
     def money_calc(self):
         try:
             v = ModalView(size_hint=(0.94, None), height=dp(560), background_color=(0, 0, 0, 0.75),
