@@ -178,33 +178,10 @@ class AppPart64:
         r = super().toggle_mic(*args)
         try:
             if not was_on and getattr(self, "listening_on", False):
-                # Java greets once Live connects; if it didn't connect or stayed silent, greet with the phone voice
-                Clock.schedule_once(lambda dt: self._p64_fallback(), 9)
+                Clock.schedule_once(lambda dt: self._p64_greet(), 1.5)
         except Exception:
             pass
         return r
-
-    def _p64_fallback(self):
-        try:
-            if not getattr(self, "listening_on", False):
-                return
-            L = self._live()
-            if str(L.state()) == "live" and bool(L.modelSpoke()):
-                return
-            why = ""
-            try:
-                if str(L.state()) != "live":
-                    why = "Live connect nahi hua (%s)" % (str(L.state()),)
-                    err = str(getattr(L, "error", "") or "")
-                    if err:
-                        why += ": " + err[:50]
-            except Exception:
-                pass
-            if why:
-                self.heard_lbl.text = "> " + why
-            self.say("Haan ji, kya haal hai? Boliye, main sun rahi hoon.")
-        except Exception:
-            pass
 
     def _p64_greet(self, tries=0):
         """Wait until the Live call is really connected, then make her say the first line herself."""

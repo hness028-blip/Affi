@@ -155,32 +155,6 @@ public class AffiDo {
         return false;
     }
 
-    /** Android can silently block a start from the background. Wait and look at what is really on screen. */
-    private static boolean reallyOpened(String pkg) {
-        try {
-            if (AffiAccess.instance == null || Looper.myLooper() == Looper.getMainLooper()) return true;
-            for (int i = 0; i < 27; i++) {          // look every 0.1 s, answer as soon as it is open
-                Thread.sleep(100);
-                String cur = AffiAccess.currentPkg();
-                if (cur != null && cur.equals(pkg)) return true;
-            }
-            return false;
-        } catch (Exception e) {
-            return true;
-        }
-    }
-
-    private static final String BLOCKED = "open nahi ho saki - phone ne background se app kholne se roka. "
-            + "Settings mein ShutUp ke liye 'Display over other apps' aur 'Pop-ups in background' on karein";
-
-    /** Opens a link/map in a given app and checks that the app really came to the front. */
-    public static String viewIn(String uri, String pkg) {
-        Intent it = new Intent(Intent.ACTION_VIEW, Uri.parse(uri));
-        if (pkg != null && pkg.length() > 0) it.setPackage(pkg);
-        if (!start(it)) return "open nahi ho saki";
-        return pkg == null || pkg.length() == 0 || reallyOpened(pkg) ? "opened" : BLOCKED;
-    }
-
     public static String openApp(String name) {
         Context c = ctx();
         if (c == null) return "failed: no context";
@@ -209,12 +183,7 @@ public class AffiDo {
         Intent it = new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER);
         it.setComponent(new ComponentName(best.activityInfo.packageName, best.activityInfo.name));
         it.addFlags(Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED);
-        if (!start(it)) return "open nahi ho saki";
-        if (!reallyOpened(best.activityInfo.packageName)) {
-            start(it);                                   // one more try
-            if (!reallyOpened(best.activityInfo.packageName)) return BLOCKED;
-        }
-        return "opened " + best.loadLabel(pm);
+        return start(it) ? "opened " + best.loadLabel(pm) : "open nahi ho saki";
     }
 
     private static int similar(String a, String b) {           // edit distance -> 0..45
@@ -241,30 +210,7 @@ public class AffiDo {
         return url("https://www.youtube.com/results?search_query=" + Uri.encode(q));
     }
 
-    private static final java.util.Set<String> FILL = new java.util.HashSet<>(java.util.Arrays.asList((
-        "affi shutup please zara mujhe ke ki ka ko pe par mein me to o search serch karo kar kr do kardo "
-      + "google gugal on open kholo khol chrome crome krom browser aur phir "
-      + "सर्च करो कर दो गूगल पर पे में की का के को तो ओ ओपन खोलो खोल क्रोम और फिर "
-      + "سرچ کرو کر دو گوگل پر میں کی کا کے کو تو او اوپن کھولو کھول کروم اور پھر").split(" ")));
-
-    /** Drop "chrome open kar to ... search karo" words so only the real question is searched. */
-    static String cleanQ(String q) {
-        if (q == null) return "";
-        StringBuilder b = new StringBuilder();
-        for (String w : q.trim().split("\\s+")) {
-            String t = w.replaceAll("^[\\p{Punct}۔،]+|[\\p{Punct}۔،]+$", "").toLowerCase();
-            if (t.isEmpty() || FILL.contains(t) || t.endsWith("\u094d")) continue;
-            boolean ascii = t.matches("[\\x00-\\x7F]+");
-            if ((t.length() == 1 && !Character.isDigit(t.charAt(0))) || (!ascii && t.length() <= 2)) continue;
-            if (b.length() > 0) b.append(' ');
-            b.append(w);
-        }
-        String r = b.toString().trim();
-        return r.isEmpty() ? q.trim() : r;
-    }
-
     private static String web(String q) {
-        q = cleanQ(q);
         if (url("https://www.google.com/search?q=" + Uri.encode(q)).equals("opened"))
             return "Google par search kiya: " + q;
         Intent it = new Intent(Intent.ACTION_WEB_SEARCH);
