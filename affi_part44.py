@@ -162,6 +162,10 @@ class AppPart44:
         back.bind(on_release=lambda *a: sheet.dismiss())
         head.add_widget(back)
         head.add_widget(make_label("Mere Links", 20, TEXT, bold=True, halign="center"))
+        if hasattr(self, "claude_chat"):
+            ai = PillButton("Claude AI", size_hint_x=None, width=dp(110))
+            ai.bind(on_release=lambda *a: self.claude_chat())
+            head.add_widget(ai)
         box.add_widget(head)
         lst = BoxLayout(orientation="vertical", size_hint_y=None, spacing=dp(6))
         lst.bind(minimum_height=lst.setter("height"))
