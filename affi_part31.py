@@ -216,7 +216,7 @@ class AppPart31:
         call = str(L.takeToolCall() or "")
         if call:
             self._p31_tool(call)
-        if time.time() - int(L.lastTalk()) / 1000.0 > SLEEP_AFTER:
+        if (not self.settings.get("call_mode", True)) and time.time() - int(L.lastTalk()) / 1000.0 > SLEEP_AFTER:
             self._p31_stop()
             self._awake_until = 0
             try:
