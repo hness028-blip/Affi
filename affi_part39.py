@@ -170,7 +170,7 @@ class AppPart39:
         except Exception:
             pass
         Clock.schedule_once(lambda dt: self._p39_perm(), 6)
-        Clock.schedule_once(lambda dt: self._p39_gate(self.settings.get("noise_gate", True)), 3)
+        Clock.schedule_once(lambda dt: self._p39_gate(self.settings.get("noise_gate", False)), 3)
 
     def _p39_perm(self):
         if not ANDROID:
@@ -331,7 +331,7 @@ class AppPart39:
         if re.search(r"\b(noise filter|shor filter)\b", t):
             on = not re.search(r"\b(band|off|hatao)\b", t)
             if t in ("noise filter", "shor filter"):
-                on = not self.settings.get("noise_gate", True)
+                on = not self.settings.get("noise_gate", False)
             self.settings["noise_gate"] = on
             self.save_settings()
             self._p39_gate(on)
