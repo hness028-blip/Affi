@@ -191,6 +191,12 @@ class AppPart31:
             self.ring.level = max(0.0, min(1.0, int(L.level()) / 3000.0))
         except Exception:
             pass
+        try:
+            note = str(L.micNote() or "")
+            if note and not getattr(self, "_p31_heard", ""):
+                self.heard_lbl.text = "> " + note
+        except Exception:
+            pass
         h = str(L.takeHeard() or "")
         s = str(L.takeSaid() or "")
         if h:

@@ -333,8 +333,100 @@ public class AffiLive {
         } catch (Exception ignored) { }
     }
 
+    // ---- MYRA-style ear: phone call audio mode, live mic check, echo guard ----
+    private static android.media.AudioManager am;
+    private static int oldMode = -1;
+    private static volatile long lastPlay = 0;          // last time her voice went to the speaker
+    public static volatile String micNote = "";
+    public static String micNote() { return micNote; }
+    private static final int[] SOURCES = {
+            MediaRecorder.AudioSource.VOICE_COMMUNICATION,
+            MediaRecorder.AudioSource.MIC,
+            MediaRecorder.AudioSource.VOICE_RECOGNITION };
+    private static int srcIdx = 0;
+
+    private static android.content.Context ctx() {
+        try {
+            return (android.content.Context) Class.forName("android.app.ActivityThread")
+                    .getMethod("currentApplication").invoke(null);
+        } catch (Exception e) { return null; }
+    }
+
+    /** Like a phone call: hardware echo canceller on, her voice on the loudspeaker. */
+    private static void callAudioOn() {
+        try {
+            android.content.Context c = ctx();
+            if (c == null) return;
+            am = (android.media.AudioManager) c.getSystemService(android.content.Context.AUDIO_SERVICE);
+            if (oldMode == -1) oldMode = am.getMode();
+            am.setMode(android.media.AudioManager.MODE_IN_COMMUNICATION);
+            boolean done = false;
+            if (android.os.Build.VERSION.SDK_INT >= 31) {
+                try {
+                    for (android.media.AudioDeviceInfo d : am.getAvailableCommunicationDevices()) {
+                        int t = d.getType();
+                        // earbuds/headset first, else the loudspeaker (never the earpiece)
+                        if (t == android.media.AudioDeviceInfo.TYPE_BLUETOOTH_SCO
+                                || t == android.media.AudioDeviceInfo.TYPE_WIRED_HEADSET
+                                || t == android.media.AudioDeviceInfo.TYPE_BLE_HEADSET) {
+                            done = am.setCommunicationDevice(d); break;
+                        }
+                    }
+                    if (!done) for (android.media.AudioDeviceInfo d : am.getAvailableCommunicationDevices()) {
+                        if (d.getType() == android.media.AudioDeviceInfo.TYPE_BUILTIN_SPEAKER) {
+                            done = am.setCommunicationDevice(d); break;
+                        }
+                    }
+                } catch (Throwable ignored) { }
+            }
+            if (!done) am.setSpeakerphoneOn(!am.isWiredHeadsetOn() && !am.isBluetoothA2dpOn());
+        } catch (Throwable ignored) { }
+    }
+
+    private static void callAudioOff() {
+        try {
+            if (am == null) return;
+            if (android.os.Build.VERSION.SDK_INT >= 31) {
+                try { am.clearCommunicationDevice(); } catch (Throwable ignored) { }
+            }
+            am.setSpeakerphoneOn(false);
+            am.setMode(oldMode == -1 ? android.media.AudioManager.MODE_NORMAL : oldMode);
+        } catch (Throwable ignored) { }
+        oldMode = -1;
+    }
+
+    /** The old phone-mic listeners must let go of the mic, or Live only hears silence. */
+    private static void freeMic() {
+        try { AffiEar.setListening(false); } catch (Throwable ignored) { }
+        try { AffiRec.stop(); } catch (Throwable ignored) { }
+    }
+
+    private static AudioRecord openMic(int idx) {
+        int inBuf = Math.max(AudioRecord.getMinBufferSize(16000, AudioFormat.CHANNEL_IN_MONO,
+                AudioFormat.ENCODING_PCM_16BIT), 6400);
+        for (int k = 0; k < SOURCES.length; k++) {
+            int i = (idx + k) % SOURCES.length;
+            try {
+                AudioRecord r = new AudioRecord(SOURCES[i], 16000,
+                        AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT, inBuf);
+                if (r.getState() != AudioRecord.STATE_INITIALIZED) { r.release(); continue; }
+                if (SOURCES[i] == MediaRecorder.AudioSource.VOICE_COMMUNICATION) {
+                    try { if (AcousticEchoCanceler.isAvailable()) AcousticEchoCanceler.create(r.getAudioSessionId()).setEnabled(true); } catch (Exception ignored) { }
+                    try { if (NoiseSuppressor.isAvailable()) NoiseSuppressor.create(r.getAudioSessionId()).setEnabled(true); } catch (Exception ignored) { }
+                }
+                r.startRecording();
+                if (r.getRecordingState() != AudioRecord.RECORDSTATE_RECORDING) { r.release(); continue; }
+                srcIdx = i;
+                return r;
+            } catch (Exception ignored) { }
+        }
+        return null;
+    }
+
     private static void startAudio() {
         try {
+            freeMic();
+            callAudioOn();
             int outBuf = AudioTrack.getMinBufferSize(24000, AudioFormat.CHANNEL_OUT_MONO,
                     AudioFormat.ENCODING_PCM_16BIT);
             out = new AudioTrack(new AudioAttributes.Builder()
@@ -352,26 +444,30 @@ public class AffiLive {
                         try {
                             byte[] pcm = playQ.poll(200, TimeUnit.MILLISECONDS);
                             AudioTrack o = out;
-                            if (pcm != null && o != null) o.write(pcm, 0, pcm.length);
+                            if (pcm != null && o != null) {
+                                lastPlay = System.currentTimeMillis();
+                                o.write(pcm, 0, pcm.length);
+                                lastPlay = System.currentTimeMillis();
+                            }
                         } catch (Exception ignored) { }
                     }
                 }
             });
             playThread.start();
-            int inBuf = Math.max(AudioRecord.getMinBufferSize(16000, AudioFormat.CHANNEL_IN_MONO,
-                    AudioFormat.ENCODING_PCM_16BIT), 6400);
-            rec = new AudioRecord(MediaRecorder.AudioSource.VOICE_COMMUNICATION, 16000,
-                    AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT, inBuf);
-            try { if (AcousticEchoCanceler.isAvailable()) AcousticEchoCanceler.create(rec.getAudioSessionId()).setEnabled(true); } catch (Exception ignored) { }
-            try { if (NoiseSuppressor.isAvailable()) NoiseSuppressor.create(rec.getAudioSessionId()).setEnabled(true); } catch (Exception ignored) { }
-            try { if (AutomaticGainControl.isAvailable()) AutomaticGainControl.create(rec.getAudioSessionId()).setEnabled(true); } catch (Exception ignored) { }
-            rec.startRecording();
+            rec = openMic(0);
+            if (rec == null) { error = "audio: mic nahi khula - koi aur app mic use kar rahi hai"; st = "error"; return; }
             micThread = new Thread(new Runnable() {
                 public void run() {
                     byte[] buf = new byte[1280];                    // 40 ms, faster reaction
+                    long micStart = System.currentTimeMillis();
+                    int peak = 0, swaps = 0;
                     while (running && rec != null) {
-                        int n = rec.read(buf, 0, buf.length);
-                        if (n <= 0) continue;
+                        AudioRecord r0 = rec;
+                        int n = r0 == null ? -1 : r0.read(buf, 0, buf.length);
+                        if (n <= 0) {
+                            try { Thread.sleep(20); } catch (Exception ignored) { }
+                            continue;
+                        }
                         long sum = 0;
                         for (int i = 0; i + 1 < n; i += 2) {
                             short v = (short) ((buf[i] & 0xff) | (buf[i + 1] << 8));
@@ -379,6 +475,24 @@ public class AffiLive {
                         }
                         level = (int) Math.sqrt(sum / Math.max(1, n / 2));
                         if (level > 900) lastTalk = System.currentTimeMillis();
+                        if (level > peak) peak = level;
+                        // a mic that gives pure silence for 3 s is blocked (Oppo/other app):
+                        // switch to the next mic source by itself
+                        if (System.currentTimeMillis() - micStart > 3000) {
+                            if (peak < 8 && swaps < SOURCES.length * 2) {
+                                swaps++;
+                                freeMic();
+                                AudioRecord old = rec;
+                                try { old.stop(); old.release(); } catch (Exception ignored) { }
+                                rec = openMic(srcIdx + 1);
+                                micNote = swaps >= SOURCES.length
+                                        ? "Mic se awaaz nahi aa rahi - koi aur app mic le rahi hai, use band karein"
+                                        : "";
+                                if (rec == null) { error = "audio: mic band hai"; st = "error"; return; }
+                            } else if (peak >= 8) micNote = "";
+                            micStart = System.currentTimeMillis();
+                            peak = 0;
+                        }
                         // noise gate: learn the room's background level, send steady
                         // background noise as silence so Gemini only hears his voice
                         if (level < noiseFloor * 2.5) noiseFloor = noiseFloor * 0.98 + level * 0.02;
@@ -387,6 +501,10 @@ public class AffiLive {
                         long now = System.currentTimeMillis();
                         if (level > noiseFloor * 1.6 + 120) lastVoice = now;
                         if (gate && now - lastVoice > 600) java.util.Arrays.fill(buf, 0, n, (byte) 0);
+                        // echo guard: while her voice plays, don't send it back to her
+                        // (she would hear herself and never answer him); loud talk still interrupts
+                        boolean playing = !playQ.isEmpty() || now - lastPlay < 350;
+                        if (playing && level < Math.max(2500, noiseFloor * 4)) java.util.Arrays.fill(buf, 0, n, (byte) 0);
                         try {
                             String b64 = Base64.encodeToString(buf, 0, n, Base64.NO_WRAP);
                             JSONObject msg = new JSONObject().put("realtimeInput", new JSONObject()
@@ -409,6 +527,7 @@ public class AffiLive {
 
     private static void cleanupAudio() {
         running = false;
+        callAudioOff();
         try { if (rec != null) { rec.stop(); rec.release(); } } catch (Exception ignored) { }
         rec = null;
         try { if (out != null) { out.stop(); out.release(); } } catch (Exception ignored) { }
