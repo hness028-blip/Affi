@@ -585,8 +585,9 @@ class AppPart61:
                 self._p61_preview(html)
                 return True
             return False
-        if re.search(MAKE_W, t) and not re.search(r"\b(badlo|badal|change|update|hatao)\b", t):
-            self.make_website(raw)
+        if not re.search(r"\b(badlo|badal|change|update|hatao|daal do|dal do|add)\b", t) or not \
+                (self.settings.get("site_last") or getattr(self, "last_site", "")):
+            self.make_website(raw)               # any other "website ..." request = make one
             return True
         if (self.settings.get("site_last") or getattr(self, "last_site", "")) and \
                 re.search(r"\b(badlo|badal do|change|daal do|dal do|add|hatao|hata do|theek|update|number|rang|color)\b", t):
@@ -642,3 +643,12 @@ class AppPart61:
         return s + (" WEBSITES: you CAN make real websites that go online with a link. When he wants a website, "
                     "online shop or business page, call make_website with all details (never write_code, never say "
                     "you can't host it). For photos for the site call website_pictures; to change it call edit_website.")
+
+    # anything about a website that still reaches the AI -> make the website instead of "I can't host"
+    def ask_ai(self, text, force_kind=None, source="main"):
+        low = str(text or "").lower()
+        if source == "main" and force_kind in (None, "site") and re.search(SITE_W, low) \
+                and not re.search(r"\b(check|safe|kya hai|what is|kaise kaam)\b", low):
+            self.make_website(str(text))
+            return None
+        return super().ask_ai(text, force_kind, source)
