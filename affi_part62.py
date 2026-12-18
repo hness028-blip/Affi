@@ -9,6 +9,7 @@
 #     newest build to one user ("Update bhejo") or to everyone ("Sab ko update bhejo").
 #     That phone then shows a full screen "Update zaroori hai" with one Install button and the app
 #     doesn't go on until the new build is installed (Android always asks the user to tap Install).
+import re
 import threading
 
 from affi_base import *  # noqa
@@ -191,3 +192,87 @@ class AppPart62:
             self.say("ShutUp ka naya update aaya hai. Update dabayein aur install karein.")
         except Exception:
             pass
+
+    # ------------------------------------------------------------ Claude password box that works on every keyboard
+    def _p52_ask_pass(self, then, note=""):
+        from kivy.uix.textinput import TextInput
+        from affi_part52 import _post
+        sheet = ModalView(size_hint=(0.92, None), height=dp(320), background_color=(0, 0, 0, 0.75),
+                          background="", auto_dismiss=True)
+        box = Card(orientation="vertical", radius=20, padding=dp(16), spacing=dp(10))
+        box.add_widget(make_label("Claude AI password", 18, TEXT, bold=True, halign="center", height=30))
+        box.add_widget(make_label(note or "Woh OWNER_PASS jo second-ai server par rakha hai", 12, MUTED,
+                                  halign="center", height=30))
+        pw = TextInput(multiline=False, font_size=sp(20), size_hint_y=None, height=dp(54),
+                       halign="center", keyboard_suggestions=False, input_type="text", write_tab=False,
+                       background_color=(0.1, 0.12, 0.18, 1), foreground_color=(1, 1, 1, 1),
+                       cursor_color=(1, 1, 1, 1), hint_text="password yahan likhein",
+                       hint_text_color=(0.6, 0.6, 0.7, 1))
+        box.add_widget(pw)
+        msg = make_label("", 14, (1, 0.6, 0.6, 1), halign="center", height=26)
+        box.add_widget(msg)
+        ok = PillButton("OK", size_hint_y=None, height=dp(50))
+        box.add_widget(ok)
+        sheet.add_widget(box)
+
+        def result(good, reason):
+            ok.disabled = False
+            if good:
+                sheet.dismiss()
+                then()
+            else:
+                msg.text = reason
+
+        def go(*a):
+            p = (pw.text or "").strip()
+            if not p:
+                msg.text = "Pehle password likhein"
+                return
+            ok.disabled = True
+            msg.text = "Check ho raha hai..."
+            self._p62_claude_pass(p, lambda good, reason: Clock.schedule_once(lambda dt: result(good, reason)))
+        ok.bind(on_release=go)
+        pw.bind(on_text_validate=go)
+        sheet.open()
+        Clock.schedule_once(lambda dt: setattr(pw, "focus", True), 0.4)
+
+    def _p62_claude_pass(self, p, done):
+        from affi_part52 import _post
+
+        def run():
+            tries = [p]
+            if p[:1].isalpha():
+                tries.append(p[:1].swapcase() + p[1:])
+            reason = "Password ghalat hai"
+            for q in tries:
+                try:
+                    code, d = _post("/owner", {"pass": q}, timeout=20)
+                except Exception as e:
+                    reason = "Server: " + str(e)[:60]
+                    break
+                if code == 200 and d.get("ok"):
+                    self.settings["claude_pass"] = q
+                    try:
+                        self.save_settings()
+                    except Exception:
+                        pass
+                    return done(True, "")
+                if code != 403:
+                    reason = "Server: " + str(d.get("error") or code)[:60]
+                    break
+            done(False, reason)
+        threading.Thread(target=run, daemon=True).start()
+
+    # "claude password <pass>" typed in the home box also works
+    def run_command(self, text, original=None):
+        raw = (original or text or "").strip()
+        m = re.match(r"^(?:claude|clod|cloud)\s+(?:password|pass|pasword)\s+(\S+)\s*$", raw, re.I)
+        if m and self._p62_owner():
+            self.heard_lbl.text = "> Claude password check ho raha hai..."
+
+            def done(good, reason):
+                Clock.schedule_once(lambda dt: self.say(
+                    "Claude password sahi hai, ab 'claude kholo' bolein." if good else reason))
+            self._p62_claude_pass(m.group(1), done)
+            return None
+        return super().run_command(text, original)
