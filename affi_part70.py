@@ -9,6 +9,7 @@ import re
 import time
 
 from affi_base import *  # noqa
+from kivy.clock import Clock
 
 READ_SCREEN = {
     "name": "read_screen",
@@ -16,8 +17,27 @@ READ_SCREEN = {
                     "(story, post, message, article, comments, any app). Call it whenever he says read this, "
                     "ye kya likha hai, story sunao, screen parho, ispe kya hai, explain this. Then read it out "
                     "or explain it in his language. Never say you can't see the screen."),
-    "parameters": {"type": "OBJECT", "properties": {}},
+    "parameters": {"type": "OBJECT", "properties": {
+        "why": {"type": "STRING", "description": "what he wants to know about the screen (optional)"}}},
 }
+
+# what he said (Live's transcript of his voice, any script) -> do it in the app itself
+SCREEN_RE = re.compile(
+    r"\b(screen|scren|story|stori|isko|isay|ise|is pe|ispe|is par|post|message|likha)\b.{0,30}"
+    r"(parho|padho|parh|padh|parhna|padhna|sunao|suna do|read|batao|samjhao|kya likha|kya hai)|"
+    r"\b(ye|yeh)\b.{0,20}(parho|padho|parh|padh|sunao|suna do|read|kya likha)|"
+    r"kya likha|read (this|it|the screen|screen)|"
+    r"(स्क्रीन|स्टोरी|इसको|इसे|लिखा).{0,30}(पढ़|पढ|सुना|बता|समझा|लिखा)|(ये|यह).{0,20}(पढ़|पढ|सुना|लिखा)|"
+    r"(اسکرین|سکرین|سٹوری|اسٹوری|اسے|لکھا).{0,30}(پڑھ|سنا|بتا|سمجھا|لکھا)|یہ.{0,20}(پڑھ|سنا|لکھا)", re.I)
+SEARCH_RE = re.compile(
+    r"\b(search|serch|sarch|dhoondo|dhundo|dhoond|dhund|talash|google|gugal|youtube|you tube|yutub)\b|"
+    r"सर्च|ढूंढ|ढूँढ|गूगल|यूट्यूब|سرچ|ڈھونڈ|تلاش|گوگل|یوٹیوب", re.I)
+SEARCH_FILL = re.compile(
+    r"\b(affi|shutup|please|plz|zara|mujhe|mere liye|ke liye|ki|ka|ke|ko|pe|par|per|mein|main|me|"
+    r"search|serch|sarch|karo|kar do|kardo|kr do|karna|kijiye|dhoondo|dhundo|dhoond|dhund|talash|"
+    r"google|gugal|youtube|you tube|yutub|on|open|kholo|khol do|chalao|lagao|video|videos)\b|"
+    r"सर्च|करो|कर दो|ढूंढो|ढूँढो|गूगल|यूट्यूब|पर|पे|में|की|का|के|سرچ|کرو|کر دو|ڈھونڈو|گوگل|یوٹیوب|پر|میں|کی|کا|کے",
+    re.I)
 try:
     import affi_part31 as _p31
     _fd = _p31.TOOLS[0]["functionDeclarations"]
@@ -73,7 +93,12 @@ class AppPart70:
         s = super()._p31_system()
         return s + (" IMPORTANT: to do a job on the phone you must really CALL the phone_action or "
                     "affi_tool function, and to see his screen call read_screen. Never write or say tool names, tags or code like "
-                    "<phone_action ...> as text, and never say an app is open unless you called the tool.")
+                    "<phone_action ...> as text, and never say an app is open unless you called the tool."
+                    " IF YOU DID NOT UNDERSTAND what he said, or heard only part of it, never stay quiet and never "
+                    "guess: ask him right away in his language, like 'Maaf kijiye, kya bola? Dobara boliye', then "
+                    "keep listening. THINK LIKE A REAL HUMAN FRIEND: understand what he means, not only his exact "
+                    "words; use the earlier talk and his screen to fill gaps; if something is unclear ask one short "
+                    "question; be warm, natural and honest, admit when you are not sure, and keep the talk going.")
 
     def _p31_poll(self):
         r = super()._p31_poll()
@@ -81,7 +106,72 @@ class AppPart70:
             self._p70_catch()
         except Exception:
             pass
+        try:
+            self._p70_heard_check()
+        except Exception:
+            pass
+        try:
+            self._p70_missed()
+        except Exception:
+            pass
         return r
+
+    # ---- his finished sentence: screen / search done by the app itself ----
+    def _p70_heard_check(self):
+        h = (getattr(self, "_p31_heard", "") or "").strip()
+        now = time.time()
+        if h != getattr(self, "_p70_h", ""):
+            self._p70_h, self._p70_h_at = h, now
+            return
+        if not h or getattr(self, "_p70_h_done", "") == h or now - getattr(self, "_p70_h_at", now) < 0.9:
+            return
+        self._p70_h_done = h
+        L = self._live()
+        if SCREEN_RE.search(h):
+            Clock.schedule_once(lambda dt: self._p70_send(L, "[He asked about his screen. Here is what is on it - "
+                                                          "read it out or explain it, in his language, now.]\n"
+                                                          + self._p70_screen()))
+            return
+        if SEARCH_RE.search(h):
+            q = " ".join(SEARCH_FILL.sub(" ", h).split()).strip(" .,!?۔")
+            if len(q) >= 2:
+                yt = bool(re.search(r"youtube|you tube|yutub|यूट्यूब|یوٹیوب|video", h, re.I))
+                self._p70_run("phone_action", {"a": "youtube" if yt else "search", "q": q})
+                self._p70_send(L, "[%s search for '%s' is already open on his phone. Do NOT call a tool for it, "
+                                  "just tell him in one short line.]" % ("YouTube" if yt else "Google", q))
+
+    def _p70_send(self, L, text):
+        try:
+            if L is not None:
+                L.sendText(text)
+        except Exception:
+            pass
+
+    # ---- he talked but nothing was understood: she asks him to repeat ----
+    def _p70_missed(self):
+        L = self._live()
+        if L is None or str(L.state()) != "live":
+            return
+        now = time.time()
+        lvl = int(L.level())
+        if lvl > 900:
+            self._p70_loud = getattr(self, "_p70_loud", 0) + 1
+            self._p70_loud_at = now
+            if self._p70_loud == 4:                       # ~0.8 s of real talking started
+                self._p70_mark = (getattr(self, "_p31_heard", ""), getattr(self, "_p31_said", ""))
+            return
+        loud, at = getattr(self, "_p70_loud", 0), getattr(self, "_p70_loud_at", 0)
+        if loud < 4 or now - at < 3.5:
+            if loud and loud < 4 and now - at > 1:
+                self._p70_loud = 0
+            return
+        self._p70_loud = 0
+        mark = getattr(self, "_p70_mark", ("", ""))
+        if (getattr(self, "_p31_heard", ""), getattr(self, "_p31_said", "")) == mark \
+                and now - getattr(self, "_p70_ask_at", 0) > 15:
+            self._p70_ask_at = now
+            self._p70_send(L, "[He just spoke but you did not catch it. Ask him in his language, short and "
+                              "friendly, to say it again (e.g. 'Kya bola? Dobara boliye'), then listen.]")
 
     def _p70_catch(self):
         said = getattr(self, "_p31_said", "") or ""
