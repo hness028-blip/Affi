@@ -215,7 +215,8 @@ public class AffiLive {
                     + "ask him to repeat only when you really could not understand. Do phone jobs "
                     + "at once with the tools, no confirmation questions. LANGUAGE: whoever talks to you, in ANY "
                     + "language in the world, switch to that exact language immediately and answer in it, "
-                    + "and switch again whenever the speaker changes language.";
+                    + "and switch again whenever the speaker changes language. SPEED: answer the moment he stops, "
+                    + "in 1-2 short sentences only, no long explanations unless he asks for detail.";
             setup.put("systemInstruction", new JSONObject().put("parts",
                     new JSONArray().put(new JSONObject().put("text", sys))));
             if (advanced) {
@@ -223,8 +224,8 @@ public class AffiLive {
                 JSONObject aad = new JSONObject()
                         .put("startOfSpeechSensitivity", sensitivity >= 1 ? "START_SENSITIVITY_HIGH" : "START_SENSITIVITY_LOW")
                         .put("endOfSpeechSensitivity", "END_SENSITIVITY_HIGH")
-                        .put("prefixPaddingMs", 200)
-                        .put("silenceDurationMs", Math.max(350, Math.min(800, (int) (silenceMs * 0.6))));  // answer right after he stops
+                        .put("prefixPaddingMs", 100)
+                        .put("silenceDurationMs", 300);  // answer right after he stops
                 setup.put("realtimeInputConfig", new JSONObject()
                         .put("automaticActivityDetection", aad)
                         .put("activityHandling", "START_OF_ACTIVITY_INTERRUPTS"));
