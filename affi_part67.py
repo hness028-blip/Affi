@@ -82,7 +82,7 @@ class AppPart67:
         except Exception:
             pass
         r = super()._p31_poll()
-        self._p67_direct_open()
+        # app opening / search / reading is done by AffiLive.java itself now (works in background)
         try:
             if L is not None:
                 m = str(L.micName())
@@ -272,12 +272,13 @@ class AppPart67:
 
     def _p31_system(self):
         s = super()._p31_system()
-        return s + (" You CAN see his phone screen: call phone_action with a='read_screen' to get all "
-                    "text AND a picture of the screen, even while another app is open. Use it whenever "
-                    "he asks what is on the screen, to read a story, post, message or page, and right "
-                    "after you open an app for him if he wants something from it. To search something "
-                    "and read the answer to him use a='search_read' with q. Never say you cannot see "
-                    "the screen, and never go silent after a tool - always speak the result.")
+        return s + (" Division of work: YOU listen and talk. The ShutUp app itself opens apps, "
+                    "searches Google, reads his screen, and presses Back/Home when he asks - you will then "
+                    "get a '(System: ...)' note with the result; just tell him that result in his language. "
+                    "Do NOT call phone_action to open apps, search or read the screen, and never say "
+                    "something is opened/searched/done unless a System note told you so. For other phone "
+                    "jobs (WhatsApp, call, SMS, email, alarm, timer, torch, volume) you may use phone_action. "
+                    "Never go silent: after every System note or tool result, speak.")
 
     # small mic sign up in the title (under "ShutUp"), instead of in the text line
     def _p67_top_mic(self, m):

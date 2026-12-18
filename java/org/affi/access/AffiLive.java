@@ -171,6 +171,68 @@ public class AffiLive {
     }
 
     private static volatile long lastAuto = 0;
+    private static final String[] OPEN_W = {"open", "opan", "ओपन", "kholo", "khol", "खोलो", "खोल", "kholen",
+            "खोलें", "खोलिए", "chalu", "चालू"};
+    private static final String[] BACK_W = {"wapas jao", "वापस जाओ", "back karo", "बैक", "go back", "peeche"};
+    private static final String[] HOME_W = {"home screen", "होम स्क्रीन", "home pe", "होम पे", "band karo app",
+            "app band", "ऐप बंद", "बंद करो"};
+
+    // Hindi letters -> roman, for app names ("ब्रेव" -> "brev")
+    private static String roman(String t) {
+        StringBuilder o = new StringBuilder();
+        java.util.Map<Character, String> m = new java.util.HashMap<Character, String>();
+        String[][] pairs = {{"क","k"},{"ख","kh"},{"ग","g"},{"घ","gh"},{"च","ch"},{"छ","ch"},{"ज","j"},{"झ","jh"},
+                {"ट","t"},{"ठ","th"},{"ड","d"},{"ढ","dh"},{"त","t"},{"थ","th"},{"द","d"},{"ध","dh"},{"न","n"},
+                {"प","p"},{"फ","f"},{"ब","b"},{"भ","bh"},{"म","m"},{"य","y"},{"र","r"},{"ल","l"},{"व","v"},
+                {"श","sh"},{"ष","sh"},{"स","s"},{"ह","h"},{"ण","n"},{"ञ","n"},{"ङ","n"},
+                {"अ","a"},{"आ","a"},{"इ","i"},{"ई","i"},{"उ","u"},{"ऊ","u"},{"ए","e"},{"ऐ","ai"},{"ओ","o"},{"औ","au"},
+                {"ा","a"},{"ि","i"},{"ी","i"},{"ु","u"},{"ू","u"},{"े","e"},{"ै","ai"},{"ो","o"},{"ौ","au"},
+                {"ॉ","o"},{"ं","n"},{"ँ","n"},{"्",""},{"़",""}};
+        for (String[] p : pairs) m.put(p[0].charAt(0), p[1]);
+        for (int i = 0; i < t.length(); i++) {
+            char ch = t.charAt(i);
+            String r = m.get(ch);
+            o.append(r != null ? r : String.valueOf(ch));
+        }
+        return o.toString();
+    }
+
+    // sound key: first letter + consonants ("brave"/"brew" -> "brv", "chrome"/"krom" -> "krm")
+    private static String soundKey(String x) {
+        x = x.toLowerCase(java.util.Locale.ROOT).replaceAll("[^a-z]", "");
+        x = x.replace("ph", "f").replace("ck", "k").replace("q", "k").replace("c", "k")
+                .replace("w", "v").replace("z", "j").replace("x", "ks");
+        if (x.length() == 0) return "";
+        return x.charAt(0) + x.substring(1).replaceAll("[aeiouyh]", "");
+    }
+
+    /** Opens the app whose name sounds like what he said; returns its label or null. */
+    private static String openBySound(String spoken) {
+        try {
+            String r1 = AffiDo.openApp(spoken);
+            if (r1 != null && r1.startsWith("opened")) return r1.substring(7);
+            android.content.Context c = AffiDo.app;
+            if (c == null) return null;
+            String want = soundKey(roman(spoken));
+            if (want.length() < 2) return null;
+            android.content.pm.PackageManager pm = c.getPackageManager();
+            android.content.Intent main = new android.content.Intent(android.content.Intent.ACTION_MAIN)
+                    .addCategory(android.content.Intent.CATEGORY_LAUNCHER);
+            String bestLabel = null; double best = 0;
+            for (android.content.pm.ResolveInfo ri : pm.queryIntentActivities(main, 0)) {
+                String label = String.valueOf(ri.loadLabel(pm));
+                String k = soundKey(label);
+                if (k.length() == 0) continue;
+                double sc = k.equals(want) ? 1.0 : (k.startsWith(want) && want.length() >= 3 ? 0.9 : 0);
+                if (sc > best) { best = sc; bestLabel = label; }
+            }
+            if (bestLabel != null && best >= 0.9) {
+                String r2 = AffiDo.openApp(bestLabel);
+                if (r2 != null && r2.startsWith("opened")) return bestLabel;
+            }
+        } catch (Throwable ignored) { }
+        return null;
+    }
 
     /** Called every second: when he has finished a sentence, act on read / search by ourselves. */
     private static void checkHeard() {
@@ -184,6 +246,55 @@ public class AffiLive {
         boolean search = false, read = false;
         for (String w : SEARCH_W) if (low.contains(w)) { search = true; break; }
         if (!search) for (String w : READ_W) if (low.contains(w)) { read = true; break; }
+        // --- open an app ("brave kholo", "chrome open karo"), back, home: done here, not by Gemini
+        String clean = " " + low.replaceAll("[.,!?\u0964\u061f]", " ").replaceAll("\\s+", " ").trim() + " ";
+        int oi = -1; String ow = null;
+        for (String w : OPEN_W) {
+            int i = clean.lastIndexOf(" " + w + " ");
+            if (i > oi) { oi = i; ow = w; }
+        }
+        if (oi > 0) {
+            String[] before = clean.substring(0, oi).trim().split(" ");
+            StringBuilder nm = new StringBuilder();
+            for (int i = Math.max(0, before.length - 3); i < before.length; i++) {
+                String w = before[i];
+                if (w.length() == 0 || STOP.contains(w) || w.equals("app") || w.equals("ऐप")) continue;
+                nm.append(w).append(' ');
+            }
+            final String name = nm.toString().trim();
+            if (name.length() > 0 && System.currentTimeMillis() - lastAuto > 2500) {
+                lastAuto = System.currentTimeMillis();
+                final boolean thenSearch = search, thenRead = read;
+                final String lowF = name + " " + clean.substring(Math.min(clean.length(), oi + ow.length() + 1));
+                bg.post(new Runnable() {
+                    public void run() {
+                        String got = openBySound(name);
+                        if (got == null) {
+                            sendNudge("(System: ShutUp could not find an app called '" + name
+                                + "' on his phone. Tell him in one short line and ask him to say the name again.)");
+                            return;
+                        }
+                        if (!thenSearch && !thenRead)
+                            sendNudge("(System: ShutUp has opened " + got + " for him. Say in a few words that it is open.)");
+                        if (thenSearch || thenRead) {
+                            lastAuto = 0;
+                            synchronized (jHeard) { jHeard.append(lowF); jHeardAt = 0; }
+                        }
+                    }
+                });
+                return;              // search / read (if asked) runs on the next check, after the app is open
+            }
+        }
+        for (String w : BACK_W) if (low.contains(w)) {
+            bg.post(new Runnable() { public void run() { AffiAccess.run("back"); } });
+            sendNudge("(System: ShutUp pressed Back for him. Just say 'theek hai'.)");
+            return;
+        }
+        for (String w : HOME_W) if (low.contains(w)) {
+            bg.post(new Runnable() { public void run() { AffiAccess.run("home"); } });
+            sendNudge("(System: ShutUp went to the home screen for him. Just say 'theek hai'.)");
+            return;
+        }
         if (!search && !read) return;
         if (System.currentTimeMillis() - lastAuto < 4000) return;
         lastAuto = System.currentTimeMillis();
