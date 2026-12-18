@@ -17,7 +17,7 @@ try:
         "open_app (name), close_app, home, back, recents, notifications, scroll_down, "
         "scroll_up, screenshot, lock, click (text = button text on screen), type (text = "
         "words to write in the box on screen, Enter is pressed), app_search (q = search "
-        "inside the app now on screen), read_screen, tap_item (count = which item of the list on screen, 1 = first, e.g. 2nd email), youtube (q = search on YouTube), "
+        "inside the app now on screen), read_screen (you get ALL text on screen plus a PICTURE of the screen - use it whenever he asks what is on the screen, to read a story/post/message, or after you opened an app), look (same as read_screen), search_read (q = Google-search it, wait, then read the results page and the picture - use this to search and read the answer to him), tap_item (count = which item of the list on screen, 1 = first, e.g. 2nd email), youtube (q = search on YouTube), "
         "search (q = Google search), maps (q), play_store (q), url (q), call (to), "
         "sms (to, text), whatsapp (to = contact name or number, text = the message), message (name = any chat app like Messenger/Instagram/Telegram/IMO/Snapchat, to = person's name, text), email (to = email address, subject, text = full email body you write for him, send), alarm (hour, minute, label), timer (seconds), "
         "torch (on), volume (level: up/down/max/mute/0-100), settings (page), read_sms (count). "

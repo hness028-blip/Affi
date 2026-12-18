@@ -101,6 +101,13 @@ public class AffiLive {
         final String name = c.optString("name", "phone_action");
         final boolean pyHere = System.currentTimeMillis() - pyPoll < 1500;
         if ("phone_action".equals(name)) {
+            JSONObject ar = c.optJSONObject("args");
+            String act = ar == null ? "" : ar.optString("a", "").toLowerCase(java.util.Locale.ROOT);
+            if (act.equals("read_screen") || act.equals("look") || act.equals("see_screen")
+                    || act.equals("search_read")) {
+                eyes(id, name, act, ar == null ? "" : ar.optString("q", ar.optString("text", "")));
+                return;
+            }
             AffiDo.runAsync(c, new AffiDo.Callback() {
                 public void done(String r) {
                     if ("PY".equals(r)) {
@@ -113,6 +120,61 @@ public class AffiLive {
         }
         if (pyHere) toolCalls.add(c.toString());
         else sendToolResult(id, name, "AFFI background mein hai - ye tool AFFI screen kholne par chalega");
+    }
+
+    /**
+     * ShutUp's eyes (works while any app is open): optionally Google-search first, then
+     * read all text on the screen AND send a picture of the screen, so she can describe it.
+     */
+    private static void eyes(final String id, final String name, final String act, final String q) {
+        new Thread(new Runnable() {
+            public void run() {
+                try {
+                    if (act.equals("search_read") && q.length() > 0) {
+                        final java.util.concurrent.CountDownLatch done = new java.util.concurrent.CountDownLatch(1);
+                        JSONObject call = new JSONObject().put("args", new JSONObject().put("a", "search").put("q", q));
+                        AffiDo.runAsync(call, new AffiDo.Callback() {
+                            public void done(String r) { done.countDown(); }
+                        });
+                        done.await(3, TimeUnit.SECONDS);
+                        Thread.sleep(3500);                     // let the results page load
+                    }
+                    String text = "";
+                    try { text = AffiAccess.screenText(); } catch (Throwable ignored) { }
+                    boolean pic = false;
+                    if (AffiShot.take()) {
+                        for (int i = 0; i < 30 && "busy".equals(AffiShot.state()); i++) Thread.sleep(100);
+                        if ("ok".equals(AffiShot.state())) {
+                            sendImage(AffiShot.b64());
+                            pic = true;
+                        }
+                    }
+                    String res;
+                    if (AffiAccess.instance == null)
+                        res = "Accessibility (ShutUp) is off - ask him to turn it on in Settings > Accessibility.";
+                    else if (text.length() == 0 && !pic)
+                        res = "Could not read this screen (maybe a banking/password app).";
+                    else
+                        res = (pic ? "A picture of his screen was just sent to you - look at it. " : "")
+                            + "Text on the screen: " + (text.length() > 2500 ? text.substring(0, 2500) : text)
+                            + " -- Now tell him out loud what is there / read it to him, in his language.";
+                    sendToolResult(id, name, res);
+                } catch (Exception e) {
+                    sendToolResult(id, name, "screen read failed: " + e.getMessage());
+                }
+            }
+        }).start();
+    }
+
+    /** A picture (JPEG, base64) of his screen, so Gemini can see it. */
+    public static void sendImage(String b64) {
+        try {
+            WebSocket w = ws;
+            if (w == null || b64 == null || b64.length() == 0) return;
+            JSONObject img = new JSONObject().put("realtimeInput", new JSONObject()
+                    .put("video", new JSONObject().put("data", b64).put("mimeType", "image/jpeg")));
+            w.send(img.toString());
+        } catch (Exception ignored) { }
     }
 
     // saved so a dropped call can come back by itself (same conversation)
@@ -314,7 +376,13 @@ public class AffiLive {
         }
     }
 
+    private static volatile long lastToolRes = 0;
+    private static volatile boolean toolNudged = true;
+
     public static void sendToolResult(String id, String name, String result) {
+        if (result != null && result.length() > 3000) result = result.substring(0, 3000);
+        lastToolRes = System.currentTimeMillis();
+        toolNudged = false;
         try {
             JSONObject resp = new JSONObject().put("id", id).put("name", name)
                     .put("response", new JSONObject().put("result", result));
@@ -406,6 +474,8 @@ public class AffiLive {
     }
 
     /** Text that makes her speak by herself (sent as live input, not as a chat turn). */
+    public static void nudge(String text) { sendNudge(text); }
+
     private static void sendNudge(String text) {
         try {
             WebSocket w = ws;
@@ -428,6 +498,13 @@ public class AffiLive {
                     try { Thread.sleep(1000); } catch (Exception e) { return; }
                     long now = System.currentTimeMillis();
                     lastTalk = now;                                   // call mode: never sleeps
+                    if (!toolNudged && now - lastToolRes > 5000 && lastHer < lastToolRes
+                            && "live".equals(st) && playQ.isEmpty()) {
+                        toolNudged = true;
+                        sendNudge("(System: you got the tool result. Now tell him the answer out loud "
+                            + "in his language, short and clear.)");
+                        continue;
+                    }
                     if (!chatty || !"live".equals(st) || !playQ.isEmpty()) continue;
                     if (now - lastHim < 14000 || now - lastHer < 14000 || now - lastNudge < 25000) continue;
                     if (nudges >= 2) continue;

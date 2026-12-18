@@ -216,6 +216,15 @@ class AppPart67:
         from kivy.clock import Clock as _C
         _C.schedule_once(lambda dt: self.restart_listening(), 0.5)
 
+    def _p31_system(self):
+        s = super()._p31_system()
+        return s + (" You CAN see his phone screen: call phone_action with a='read_screen' to get all "
+                    "text AND a picture of the screen, even while another app is open. Use it whenever "
+                    "he asks what is on the screen, to read a story, post, message or page, and right "
+                    "after you open an app for him if he wants something from it. To search something "
+                    "and read the answer to him use a='search_read' with q. Never say you cannot see "
+                    "the screen, and never go silent after a tool - always speak the result.")
+
     # small mic sign up in the title (under "ShutUp"), instead of in the text line
     def _p67_top_mic(self, m):
         try:
