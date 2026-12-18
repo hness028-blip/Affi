@@ -64,6 +64,20 @@ class AppPart59:
         except Exception:
             return False
 
+    def _p59_usage(self):
+        # Oppo / ColorOS bounces the plain Usage access list back to "Special app access".
+        # Open ShutUp's own switch first (Android 10+), then the plain list, then ColorOS pages.
+        if self._p59_start("android.settings.USAGE_ACCESS_SETTINGS", pkg_uri=True):
+            return True
+        if self._p59_start("android.settings.USAGE_ACCESS_SETTINGS"):
+            return True
+        for comp in (("com.android.settings", "com.android.settings.Settings$UsageAccessSettingsActivity"),
+                     ("com.coloros.securitypermission", "com.coloros.securitypermission.usagestats.UsageStatsActivity"),
+                     ("com.oplus.securitypermission", "com.oplus.securitypermission.usagestats.UsageStatsActivity")):
+            if self._p59_start(None, comp=comp):
+                return True
+        return self._p59_start("android.settings.APPLICATION_DETAILS_SETTINGS", pkg_uri=True)
+
     def _p59_perm(self, name):
         try:
             return self._p59_act().checkSelfPermission("android.permission." + name) == 0
@@ -150,10 +164,11 @@ class AppPart59:
             ("Do Not Disturb", "DND on/off bol kar",
              lambda: safe(lambda: act.getSystemService("notification").isNotificationPolicyAccessGranted()),
              lambda: self._p59_start("android.settings.NOTIFICATION_POLICY_ACCESS_SETTINGS")),
-            ("Usage access", "App lock ke liye (kaun si app khuli hai)",
+            ("Usage access (optional)", "App Lock already works through Accessibility - this is only extra",
              lambda: safe(lambda: act.getSystemService("appops").checkOpNoThrow(
-                 "android:get_usage_stats", act.getApplicationInfo().uid, pkg) == 0),
-             lambda: self._p59_start("android.settings.USAGE_ACCESS_SETTINGS")),
+                 "android:get_usage_stats", act.getApplicationInfo().uid, pkg) == 0)
+             or safe(lambda: S("org.affi.access.AffiAccess").isOn()),
+             self._p59_usage),
             ("APK install", "Download ki hui apps install karne ke liye",
              lambda: safe(lambda: act.getPackageManager().canRequestPackageInstalls()),
              lambda: self._p59_start("android.settings.MANAGE_UNKNOWN_APP_SOURCES", pkg_uri=True)),
