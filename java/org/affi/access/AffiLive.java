@@ -40,7 +40,7 @@ public class AffiLive {
     private static volatile boolean running = false;
     private static volatile int session = 0;
     private static volatile int level = 0;
-    private static double noiseFloor = 300;
+    private static double noiseFloor = 80;
     private static long lastVoice = 0;
     public static volatile boolean gate = false;          // noise gate OFF for good
     public static void setGate(boolean on) { gate = false; }
@@ -508,15 +508,14 @@ public class AffiLive {
                         if (level > 900) lastTalk = System.currentTimeMillis();
                         // noise gate: learn the room's background level, send steady
                         // background noise as silence so Gemini only hears his voice
-                        if (level < noiseFloor * 2.5) noiseFloor = noiseFloor * 0.98 + level * 0.02;
-                        else noiseFloor = noiseFloor * 0.999 + level * 0.001;
-                        if (noiseFloor < 60) noiseFloor = 60;
+                        if (raw < noiseFloor * 2.5) noiseFloor = noiseFloor * 0.98 + raw * 0.02;
+                        else noiseFloor = noiseFloor * 0.999 + raw * 0.001;
+                        if (noiseFloor < 30) noiseFloor = 30;
                         long now = System.currentTimeMillis();
-                        if (level > noiseFloor * 1.6 + 120) lastVoice = now;
                         // tiny fixed gate (not the old filter): only when it is really quiet for
                         // 0.4 s is pure silence sent, so Gemini knows he stopped and answers.
                         // Any voice, even soft/far (raw >= 110), always passes.
-                        if (raw >= 110) lastVoice = now;
+                        if (raw >= Math.min(400.0, Math.max(110.0, noiseFloor * 1.8))) lastVoice = now;
                         if (now - lastVoice > 400) java.util.Arrays.fill(buf, 0, n, (byte) 0);
                         try {
                             String b64 = Base64.encodeToString(buf, 0, n, Base64.NO_WRAP);
