@@ -126,11 +126,91 @@ public class AffiLive {
      * ShutUp's eyes (works while any app is open): optionally Google-search first, then
      * read all text on the screen AND send a picture of the screen, so she can describe it.
      */
+    private static volatile String wantPkg = "";
+
+    /** Google search opened in the browser he named (Brave, Chrome ...) - default browser otherwise. */
+    private static boolean searchIn(String q, String pkg) {
+        try {
+            android.content.Context c = AffiDo.app;
+            if (c == null) return false;
+            android.content.Intent it = new android.content.Intent(android.content.Intent.ACTION_VIEW,
+                    android.net.Uri.parse("https://www.google.com/search?q=" + android.net.Uri.encode(q)));
+            it.addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK);
+            if (pkg != null && pkg.length() > 0) {
+                it.setPackage(pkg);
+                try { c.startActivity(it); return true; } catch (Throwable ignored) { it.setPackage(null); }
+            }
+            c.startActivity(it);
+            return true;
+        } catch (Throwable e) {
+            return false;
+        }
+    }
+
+    // ---------- the app itself understands "padho / read" and "search karo" (works in background) ----------
+    private static final StringBuilder jHeard = new StringBuilder();
+    private static volatile long jHeardAt = 0;
+    private static final String[] READ_W = {"padho", "parho", "padh", "parh", "read", "reed", "पढ़", "पढ",
+            "पड़ो", "रीड", "kya likha", "क्या लिखा", "स्क्रीन", "screen"};
+    private static final String[] SEARCH_W = {"search", "sarch", "सर्च", "dhoond", "dhund", "ढूंढ", "ढूँढ",
+            "khoj", "खोज", "talash", "तलाश"};
+    private static final java.util.Set<String> STOP = new java.util.HashSet<String>(java.util.Arrays.asList(
+            "search", "sarch", "सर्च", "karo", "kar", "kro", "karein", "करो", "कर", "करें", "करिए", "do", "दो",
+            "aur", "और", "or", "and", "mein", "me", "में", "pe", "par", "पे", "पर", "google", "गूगल", "ko", "को",
+            "ki", "की", "ka", "का", "open", "ओपन", "kholo", "खोलो", "khol", "खोल", "brave", "ब्रेव", "ब्रू",
+            "chrome", "क्रोम", "browser", "ब्राउज़र", "please", "zara", "ज़रा", "जरा", "padho", "पढ़ो", "पढो",
+            "read", "phir", "फिर", "dhoondo", "ढूंढो", "batao", "बताओ", "mujhe", "मुझे", "ye", "यह", "ये",
+            "wo", "वो", "के", "ke", "liye", "लिए", "hai", "है", "on", "the", "for", "kijiye", "कीजिए", "dena",
+            "देना", "de", "दे", "sunao", "सुनाओ", "suna", "सुना", "and"));
+
+    private static void heardPiece(String t) {
+        synchronized (jHeard) {
+            jHeard.append(t);
+            jHeardAt = System.currentTimeMillis();
+        }
+    }
+
+    private static volatile long lastAuto = 0;
+
+    /** Called every second: when he has finished a sentence, act on read / search by ourselves. */
+    private static void checkHeard() {
+        String t;
+        synchronized (jHeard) {
+            if (jHeard.length() == 0 || System.currentTimeMillis() - jHeardAt < 900) return;
+            t = jHeard.toString();
+            jHeard.setLength(0);
+        }
+        String low = t.toLowerCase(java.util.Locale.ROOT);
+        boolean search = false, read = false;
+        for (String w : SEARCH_W) if (low.contains(w)) { search = true; break; }
+        if (!search) for (String w : READ_W) if (low.contains(w)) { read = true; break; }
+        if (!search && !read) return;
+        if (System.currentTimeMillis() - lastAuto < 4000) return;
+        lastAuto = System.currentTimeMillis();
+        wantPkg = (low.contains("brave") || low.contains("ब्रेव") || low.contains("ब्रू") || low.contains("brew"))
+                ? "com.brave.browser"
+                : (low.contains("chrome") || low.contains("क्रोम")) ? "com.android.chrome" : "";
+        if (search) {
+            StringBuilder q = new StringBuilder();
+            for (String w : low.replaceAll("[.,!?\u0964\u061f]", " ").split("\\s+")) {
+                if (w.length() == 0 || STOP.contains(w)) continue;
+                q.append(w).append(' ');
+            }
+            String qs = q.toString().trim();
+            if (qs.length() == 0) return;
+            eyes(null, "phone_action", "search_read", qs);
+        } else {
+            eyes(null, "phone_action", "read_screen", "");
+        }
+    }
+
     private static void eyes(final String id, final String name, final String act, final String q) {
         new Thread(new Runnable() {
             public void run() {
                 try {
-                    if (act.equals("search_read") && q.length() > 0) {
+                    if (act.equals("search_read") && q.length() > 0 && searchIn(q, wantPkg)) {
+                        Thread.sleep(3500);
+                    } else if (act.equals("search_read") && q.length() > 0) {
                         final java.util.concurrent.CountDownLatch done = new java.util.concurrent.CountDownLatch(1);
                         JSONObject call = new JSONObject().put("args", new JSONObject().put("a", "search").put("q", q));
                         AffiDo.runAsync(call, new AffiDo.Callback() {
@@ -158,9 +238,13 @@ public class AffiLive {
                         res = (pic ? "A picture of his screen was just sent to you - look at it. " : "")
                             + "Text on the screen: " + (text.length() > 2500 ? text.substring(0, 2500) : text)
                             + " -- Now tell him out loud what is there / read it to him, in his language.";
-                    sendToolResult(id, name, res);
+                    if (id == null) sendNudge("(System: he asked you to " + (act.equals("search_read")
+                            ? "search '" + q + "' - the results page is open now. " : "read his screen. ")
+                            + res + ")");
+                    else sendToolResult(id, name, res);
                 } catch (Exception e) {
-                    sendToolResult(id, name, "screen read failed: " + e.getMessage());
+                    if (id == null) sendNudge("(System: reading his screen failed - tell him briefly.)");
+                    else sendToolResult(id, name, "screen read failed: " + e.getMessage());
                 }
             }
         }).start();
@@ -355,7 +439,7 @@ public class AffiLive {
                 if (out != null) { try { out.pause(); out.flush(); out.play(); } catch (Exception ignored) { } }
             }
             JSONObject it = sc.optJSONObject("inputTranscription");
-            if (it != null) { String ht = clean(it.optString("text")); if (ht.trim().length() > 0) { lastHim = System.currentTimeMillis(); nudges = 0; } synchronized (AffiLive.class) { heard.append(ht); } }
+            if (it != null) { String ht = clean(it.optString("text")); if (ht.trim().length() > 0) { lastHim = System.currentTimeMillis(); nudges = 0; heardPiece(ht); } synchronized (AffiLive.class) { heard.append(ht); } }
             JSONObject ot = sc.optJSONObject("outputTranscription");
             if (ot != null) synchronized (AffiLive.class) { said.append(clean(ot.optString("text"))); }
             JSONObject turn = sc.optJSONObject("modelTurn");
@@ -531,6 +615,7 @@ public class AffiLive {
                     try { Thread.sleep(1000); } catch (Exception e) { return; }
                     long now = System.currentTimeMillis();
                     lastTalk = now;                                   // call mode: never sleeps
+                    try { checkHeard(); } catch (Throwable ignored) { }
                     if (now - lastWatch > 3000) { lastWatch = now; watchScreen(); }
                     if (!toolNudged && now - lastToolRes > 5000 && lastHer < lastToolRes
                             && "live".equals(st) && playQ.isEmpty()) {
