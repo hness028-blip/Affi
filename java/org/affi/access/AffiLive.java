@@ -35,17 +35,14 @@ import okhttp3.WebSocketListener;
 public class AffiLive {
     private static OkHttpClient http;
     private static WebSocket ws;
-    private static volatile boolean modelSpoke = false;
-    public static boolean modelSpoke() { return modelSpoke; }
-    private static volatile boolean greeted = false;     // she speaks first once per call
     private static volatile String st = "off";        // off, connecting, live, error
     public static volatile String error = "";
     private static volatile boolean running = false;
     private static volatile int session = 0;
     private static volatile int level = 0;
-    private static double noiseFloor = 100;
+    private static double noiseFloor = 300;
     private static long lastVoice = 0;
-    public static volatile boolean gate = false;   // off: it silenced his soft voice; Gemini + echo canceller handle noise
+    public static volatile boolean gate = true;
     public static void setGate(boolean on) { gate = on; }
     private static volatile long lastTalk = 0;
     private static AudioRecord rec;
@@ -250,18 +247,6 @@ public class AffiLive {
                 st = "live";
                 retries = 0;
                 if (rec == null || out == null) startAudio();   // a reconnect keeps the same audio
-                if (!greeted) {
-                    greeted = true;
-                    // greet through realtimeInput only: a clientContent turn made Live stop hearing his voice
-                    final String hi = "Say ONE short warm sentence now in Roman Urdu, like: Haan ji, kya haal hai? "
-                            + "Boliye, main sun rahi hoon. Then listen to him and answer whatever he says.";
-                    bg.postDelayed(new Runnable() { public void run() {
-                        try {
-                            if (!modelSpoke && ws != null && "live".equals(st))
-                                ws.send(new JSONObject().put("realtimeInput", new JSONObject().put("text", hi)).toString());
-                        } catch (Exception ignored) { }
-                    } }, 600);
-                }
                 return;
             }
             JSONObject ru = m.optJSONObject("sessionResumptionUpdate");
@@ -296,7 +281,6 @@ public class AffiLive {
                     JSONObject d = parts.getJSONObject(i).optJSONObject("inlineData");
                     if (d != null) {
                         // never write on the network thread: the player thread plays it
-                        modelSpoke = true;
                         playQ.offer(Base64.decode(d.optString("data"), Base64.DEFAULT));
                         lastTalk = System.currentTimeMillis();
                     }
@@ -415,8 +399,6 @@ public class AffiLive {
         running = false;
         bg.removeCallbacksAndMessages(null);
         playQ.clear();
-        greeted = false;
-        modelSpoke = false;
         try { if (ws != null) ws.close(1000, "bye"); } catch (Exception ignored) { }
         ws = null;
         cleanupAudio();
