@@ -405,6 +405,8 @@ public class AffiLive {
         } catch (Throwable ignored) { }
     }
 
+    public static void nudge(String text) { sendNudge(text); }
+
     /** Text that makes her speak by herself (sent as live input, not as a chat turn). */
     private static void sendNudge(String text) {
         try {

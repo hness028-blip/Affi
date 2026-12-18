@@ -64,6 +64,7 @@ class AppPart67:
         except Exception:
             pass
         r = super()._p31_poll()
+        self._p67_direct_open()
         try:
             if L is not None:
                 m = str(L.micName())
@@ -77,6 +78,48 @@ class AppPart67:
         except Exception:
             pass
         return r
+
+    # Live heard "X open karo / kholo": open it right here ourselves, don't wait for Gemini's tool
+    def _p67_direct_open(self):
+        try:
+            import re as _re
+            from affi_part26 import OPEN_WORDS, clean_app_name
+            h = str(getattr(self, "_p31_heard", "") or "")
+            if not h.strip():
+                return
+            # only the last sentence that has the open word in it
+            parts = [x for x in _re.split(r"[.!?\u061f\u06d4]+", h.lower()) if x.strip()]
+            seg = ""
+            for x in reversed(parts):
+                if any(w in x for w in OPEN_WORDS):
+                    seg = x
+                    break
+            t = " " + " ".join(_re.sub(r"[,\u060c]", " ", seg).split()) + " "
+            hit = None
+            for w in OPEN_WORDS:
+                i = t.rfind(" " + w + " ")
+                if i >= 0:
+                    hit = t[:i + len(w) + 2]
+                    break
+            if not hit:
+                return
+            # the last few words before "open/kholo" are the app name
+            words = hit.split()
+            name = clean_app_name(" ".join(words[-6:]))
+            if not name:
+                return
+            # same request still growing in the same utterance: already done
+            if name == getattr(self, "_p67_last", "") and h.startswith(getattr(self, "_p67_h0", "\x00")):
+                return
+            self._p67_last, self._p67_h0 = name, h
+            if self.open_any_app(name):
+                try:
+                    self._live().nudge("(System: the app '%s' was opened for him just now. "
+                                          "Just say in a few words that it is open.)" % name)
+                except Exception:
+                    pass
+        except Exception as e:
+            write_crash("p67 open: %s" % e)
 
     def run_command(self, text, original=None):
         t = " ".join((original or text or "").lower().strip(" .!?").split())
