@@ -232,7 +232,7 @@ public class AffiLive {
                         .put("startOfSpeechSensitivity", "START_SENSITIVITY_HIGH")
                         .put("endOfSpeechSensitivity", "END_SENSITIVITY_HIGH")
                         .put("prefixPaddingMs", 200)
-                        .put("silenceDurationMs", Math.max(300, Math.min(600, (int) (silenceMs * 0.5))));  // answer right after he stops
+                        .put("silenceDurationMs", 480);   // same as MYRA: answers right after he stops  // answer right after he stops
                 setup.put("realtimeInputConfig", new JSONObject()
                         .put("automaticActivityDetection", aad)
                         .put("activityHandling", "START_OF_ACTIVITY_INTERRUPTS"));
