@@ -517,6 +517,11 @@ public class AffiLive {
                         // Any voice, even soft/far (raw >= 110), always passes.
                         if (raw >= Math.min(400.0, Math.max(110.0, noiseFloor * 1.8))) lastVoice = now;
                         if (now - lastVoice > 400) java.util.Arrays.fill(buf, 0, n, (byte) 0);
+                        // barrier: on the loudspeaker her own voice must not come back into the mic.
+                        // While she is speaking (and 0.3 s after) the mic sends silence, unless he
+                        // talks loudly over her. Earbuds/hands-free don't need this (no echo there).
+                        if (!btOn && !headset && (!playQ.isEmpty() || now - lastHer < 700) && raw < 2500)
+                            java.util.Arrays.fill(buf, 0, n, (byte) 0);
                         try {
                             String b64 = Base64.encodeToString(buf, 0, n, Base64.NO_WRAP);
                             JSONObject msg = new JSONObject().put("realtimeInput", new JSONObject()
