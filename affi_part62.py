@@ -9,14 +9,29 @@
 #     newest build to one user ("Update bhejo") or to everyone ("Sab ko update bhejo").
 #     That phone then shows a full screen "Update zaroori hai" with one Install button and the app
 #     doesn't go on until the new build is installed (Android always asks the user to tap Install).
+import base64
 import re
 import threading
+import time
 
 from affi_base import *  # noqa
 from affi_widgets import *  # noqa
 from kivy.clock import Clock
 from kivy.graphics import Color, Line
 from kivy.uix.modalview import ModalView
+
+SMART_CHAT = (
+    "You are ShutUp, a smart, warm AI assistant talking with {name} in the ShutUp app chat. "
+    "Talk like a thoughtful expert friend. His typing has typos and Roman Urdu spellings: always work "
+    "out what he means and answer it. NEVER reply that you didn't understand a typed message; pick the "
+    "most sensible meaning (use the earlier chat and any screenshot info) and answer, asking one short "
+    "question only if it is truly impossible to tell. When he asks about a problem, error or screenshot: "
+    "say exactly what is wrong, why, and the fix step by step. Give complete, specific answers, not one "
+    "liners, but no fluff. Reply in the language and script he writes in (Roman Urdu if he writes Roman "
+    "Urdu). Code and commands in English. Facts about him: {facts}"
+)
+CHAT_SKIP = ("website", "web site", "webpage", "landing page", "code likh", "code banao", "script",
+             "python", "javascript", "html")
 
 # ---------------------------------------------------------------- mic slash
 try:
@@ -276,3 +291,93 @@ class AppPart62:
             self._p62_claude_pass(m.group(1), done)
             return None
         return super().run_command(text, original)
+
+    # ------------------------------------------------------------ smarter typed chat
+    def ask_ai(self, text, force_kind=None, source="main"):
+        low = str(text or "").lower()
+        if source == "main" and force_kind is None and getattr(self, "chat_open", False) \
+                and not any(w in low for w in CHAT_SKIP):
+            self._p62_chat(str(text))
+            return None
+        return super().ask_ai(text, force_kind, source)
+
+    def _p62_chat(self, text):
+        img = getattr(self, "pending_image", None)
+        self.pending_image = None
+        try:
+            self.add_bubble("user", ("[Picture]  " if img else "") + text)
+            self.chat_typing(True)
+        except Exception:
+            pass
+        threading.Thread(target=self._p62_chat_run, args=(text, img), daemon=True).start()
+
+    def _p62_key(self):
+        try:
+            return self._voice_key() or self.get_key()
+        except Exception:
+            try:
+                return self.get_key()
+            except Exception:
+                return ""
+
+    def _p62_chat_run(self, text, img):
+        key = self._p62_key()
+        err = ""
+        try:
+            # 1) a picture: Gemini reads every word on it once; the text is kept for follow-ups
+            if img:
+                with open(img, "rb") as f:
+                    data = base64.b64encode(f.read()).decode("ascii")
+                desc = self._call_gemini(
+                    key, "You read screenshots and photos for an assistant. Write out ALL visible text "
+                         "exactly (every error message, code, number, button), then describe in 2-3 lines "
+                         "what the screen shows.",
+                    [{"role": "user", "parts": [{"inline_data": {"mime_type": "image/jpeg", "data": data}},
+                                                {"text": "Transcribe and describe this image."}]}],
+                    max_wait=60, fast=False)
+                self._p62_img = (desc, time.time())
+            ctx = ""
+            im = getattr(self, "_p62_img", None)
+            if im and time.time() - im[1] < 1800:
+                ctx = "[Screenshot/picture he sent - its text and contents:\n%s]\n\n" % im[0][:4000]
+            hist = list(getattr(self, "_p62_hist", []))[-16:]
+            name = self.settings.get("name", "Aftab")
+            facts = "; ".join(getattr(self, "memories", [])[-30:]) or "nothing yet"
+            system = SMART_CHAT.format(name=name, facts=facts)
+            answer = ""
+            # 2) owner with Claude: Claude answers
+            if self._p62_owner() and self.settings.get("claude_pass"):
+                try:
+                    from affi_part52 import _post
+                    msgs = [{"role": r, "content": t} for r, t in hist]
+                    msgs.append({"role": "user", "content": system + "\n\n" + ctx + text})
+                    code, d = _post("/ai", {"pass": self.settings.get("claude_pass"), "messages": msgs},
+                                    timeout=120)
+                    answer = (d.get("text") or "").strip()
+                except Exception:
+                    answer = ""
+            # 3) everyone else (or Claude failed): Gemini, the strong model
+            if not answer:
+                contents = [{"role": "model" if r == "assistant" else "user", "parts": [{"text": t}]}
+                            for r, t in hist]
+                contents.append({"role": "user", "parts": [{"text": ctx + text}]})
+                answer = self._call_gemini(key, system, contents, max_wait=60, fast=False).strip()
+            hist += [("user", text), ("assistant", answer)]
+            self._p62_hist = hist[-20:]
+        except Exception as e:
+            answer, err = "", str(e)[:120]
+
+        def ui(dt):
+            try:
+                self.chat_typing(False)
+            except Exception:
+                pass
+            if err:
+                self.add_bubble("ai", "Error: " + err)
+                return
+            self.add_bubble("ai", answer)
+            try:
+                self.say(answer if len(answer) < 350 else answer[:350].rsplit(".", 1)[0] + ".")
+            except Exception:
+                pass
+        Clock.schedule_once(ui)
