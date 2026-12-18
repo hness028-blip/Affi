@@ -183,6 +183,10 @@ class AppPart33:
             return go
 
         # ---- Awaaz aur baat-cheet ----
+        if hasattr(self, "open_setup"):
+            body.add_widget(_head("SETUP"))
+            add("Setup / Permissions (ek ek tap)", lambda: "Kholo",
+                lambda: (sheet.dismiss(), self.open_setup()))
         body.add_widget(_head("AWAAZ AUR BAAT-CHEET"))
         add("Sunne ki zabaan", lambda: label_of(LANG_OPTIONS, "lang", "en-IN"),
             pick("Sunne ki zabaan", LANG_OPTIONS, "lang", "en-IN",

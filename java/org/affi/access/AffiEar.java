@@ -141,6 +141,21 @@ public class AffiEar extends Service {
         return b.build();
     }
 
+    // swiped away from recents (some phones like Oppo/Xiaomi kill the service): ask
+    // the boot receiver to start it again in 2 seconds
+    @Override
+    public void onTaskRemoved(Intent rootIntent) {
+        try {
+            Intent it = new Intent(this, AffiBoot.class).setAction("org.affi.RESTART_EAR");
+            int fl = PendingIntent.FLAG_UPDATE_CURRENT;
+            if (Build.VERSION.SDK_INT >= 23) fl |= PendingIntent.FLAG_IMMUTABLE;
+            PendingIntent pi = PendingIntent.getBroadcast(this, 3, it, fl);
+            android.app.AlarmManager am = (android.app.AlarmManager) getSystemService(Context.ALARM_SERVICE);
+            am.set(android.app.AlarmManager.RTC_WAKEUP, System.currentTimeMillis() + 2000, pi);
+        } catch (Exception ignored) { }
+        super.onTaskRemoved(rootIntent);
+    }
+
     @Override
     public void onDestroy() {
         stopRec();
