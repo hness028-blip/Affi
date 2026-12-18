@@ -12,8 +12,6 @@
 import datetime
 import re
 
-from kivy.clock import Clock
-
 from affi_base import *  # noqa
 from affi_widgets import *  # noqa
 
@@ -67,117 +65,7 @@ def _parse_date(txt):
         return None
 
 
-CHIP_SETS = [
-    [("Hello", "hello"), ("Open YouTube", "youtube kholo"), ("Time?", "time"), ("Weather", "weather")],
-    [("Say hello", "hello"), ("Open WhatsApp", "whatsapp kholo"), ("Kharcha", "kharcha dikhao"), ("Joke", "joke")],
-    [("Hello", "hello"), ("Open Chrome", "chrome kholo"), ("List", "list dikhao"), ("Daily report", "subah ki report")],
-]
-
-
 class AppPart64:
-
-    # ---------------- suggestion chips under the answer text (read one aloud or tap it) ----------------
-    def on_start(self):
-        r = super().on_start()
-        Clock.schedule_once(lambda dt: self._p64_chips(), 4)
-        Clock.schedule_interval(lambda dt: self._p64_rotate(), 12)
-        Clock.schedule_once(lambda dt: self._p64_top(), 5)
-        Clock.schedule_interval(lambda dt: self._p64_hint(), 6)
-        return r
-
-    # ---------------- rotating "say: ..." hint while idle ----------------
-    def _p64_hint(self):
-        try:
-            if str(self.heard_lbl.text).startswith("> say"):
-                hints = ["AFFI", "hello", "open youtube", "kharcha dikhao", "logo banao", "subah ki report"]
-                self._p64_h = (getattr(self, "_p64_h", -1) + 1) % len(hints)
-                self.heard_lbl.text = "> say: " + hints[self._p64_h]
-        except Exception:
-            pass
-
-    # ---------------- top-right "Daily" hub (where the Assistant button used to be) ----------------
-    def _p64_top(self):
-        try:
-            if getattr(self, "_p64_daily", None) is not None and self._p64_daily.parent is not None:
-                return
-            top = self.set_btn.parent
-            b = PillButton("Daily", size_hint_x=None, width=dp(104))
-            b.bind(on_release=lambda *a: self._p64_hub())
-            self._p64_daily = b
-            top.add_widget(b)
-        except Exception:
-            self._p64_daily = None
-
-    def _p64_hub(self):
-        try:
-            from kivy.uix.modalview import ModalView
-            from kivy.uix.gridlayout import GridLayout
-            v = ModalView(size_hint=(0.94, None), height=dp(470), background_color=(0, 0, 0, 0.75), background="")
-            box = Card(orientation="vertical", radius=22, fill=SHEET, padding=dp(14), spacing=dp(8))
-            box.add_widget(make_label("Daily tools", 20, TEXT, bold=True, halign="center", height=34))
-            grid = GridLayout(cols=2, spacing=dp(8))
-            for label, cmd in (("Kharcha", "kharcha dikhao"), ("Udhaar", "udhaar dikhao"),
-                               ("Shopping list", "list dikhao"), ("Countdown", "countdown dikhao"),
-                               ("Money Calc", "money calc"), ("Daily report", "subah ki report"),
-                               ("Notes", "notes dikhao"), ("All tools", "tools")):
-                b = PillButton(label)
-                b.bind(on_release=lambda w, c=cmd: (v.dismiss(), Clock.schedule_once(
-                    lambda dt: self.run_command(c), 0.2)))
-                grid.add_widget(b)
-            box.add_widget(grid)
-            hint = make_label("Bolo: 'kharcha 500 khana' / 'Ali ko 2000 udhaar diya' / 'list mein doodh daalo'",
-                              12, MUTED, halign="center", height=40)
-            box.add_widget(hint)
-            c = PillButton("Close", size_hint_y=None, height=dp(46))
-            c.bind(on_release=lambda *a: v.dismiss())
-            box.add_widget(c)
-            v.add_widget(box)
-            v.open()
-        except Exception as e:
-            try:
-                self.say("Daily error: %s" % str(e)[:80])
-            except Exception:
-                pass
-
-    # ---------------- mic on -> she speaks first ("Haan bolo") ----------------
-    def toggle_mic(self, *args):
-        was_on = bool(getattr(self, "listening_on", False))
-        r = super().toggle_mic(*args)
-        try:
-            if not was_on and getattr(self, "listening_on", False):
-                Clock.schedule_once(lambda dt: self._p64_greet(), 1.5)
-        except Exception:
-            pass
-        return r
-
-    def _p64_greet(self, tries=0):
-        """Wait until the Live call is really connected, then make her say the first line herself."""
-        try:
-            if not getattr(self, "listening_on", False):
-                return
-            L = self._live()
-            if str(L.state()) == "live":
-                Clock.schedule_once(lambda dt: self._p64_greet_send(), 0.9)
-            elif tries < 25:
-                Clock.schedule_once(lambda dt: self._p64_greet(tries + 1), 0.7)
-        except Exception:
-            pass
-
-    def _p64_greet_send(self):
-        try:
-            if getattr(self, "listening_on", False):
-                self._live().sendText("Assalam o alaikum! (The mic was just switched on. Say ONE short friendly "
-                                      "sentence in Roman Urdu, for example: 'Haan bolo, main sun rahi hoon.' "
-                                      "Then wait quietly for him.)")
-        except Exception:
-            pass
-
-    # chips also work as spoken/typed words: "hello"
-    def _p64_hello(self, t):
-        if t in ("hello", "hi", "say hello", "hello bolo", "salam", "assalam o alaikum", "assalamualaikum"):
-            self.say("Hello! Boliye, main sun rahi hoon.")
-            return True
-        return False
 
     # ------------------------------------------------------------ helpers
     def _p64_out(self, title, text, spoken=None):
@@ -404,7 +292,7 @@ class AppPart64:
     def run_command(self, text, original=None):
         t = " ".join((text or "").lower().strip(" .!?،").split())
         try:
-            if t and (self._p64_hello(t) or self._p64_report(t) or self._p64_kharcha(t) or self._p64_udhaar(t)
+            if t and (self._p64_report(t) or self._p64_kharcha(t) or self._p64_udhaar(t)
                       or self._p64_list(t) or self._p64_countdown(t)):
                 return None
         except Exception as e:
