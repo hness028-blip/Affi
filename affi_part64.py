@@ -145,67 +145,32 @@ class AppPart64:
         r = super().toggle_mic(*args)
         try:
             if not was_on and getattr(self, "listening_on", False):
-                Clock.schedule_once(lambda dt: self._p64_greet(), 3)
+                Clock.schedule_once(lambda dt: self._p64_greet(), 1.5)
         except Exception:
             pass
         return r
 
-    def _p64_greet(self):
+    def _p64_greet(self, tries=0):
+        """Wait until the Live call is really connected, then make her say the first line herself."""
+        try:
+            if not getattr(self, "listening_on", False):
+                return
+            L = self._live()
+            if str(L.state()) == "live":
+                Clock.schedule_once(lambda dt: self._p64_greet_send(), 0.9)
+            elif tries < 25:
+                Clock.schedule_once(lambda dt: self._p64_greet(tries + 1), 0.7)
+        except Exception:
+            pass
+
+    def _p64_greet_send(self):
         try:
             if getattr(self, "listening_on", False):
-                self._live().sendText("(System: the mic was just switched on. Say ONE very short friendly line in "
-                                      "Roman Urdu, like 'Haan bolo, main sun rahi hoon.' Then wait for him.)")
+                self._live().sendText("Assalam o alaikum! (The mic was just switched on. Say ONE short friendly "
+                                      "sentence in Roman Urdu, for example: 'Haan bolo, main sun rahi hoon.' "
+                                      "Then wait quietly for him.)")
         except Exception:
             pass
-
-    def _p64_chips(self):
-        try:
-            if getattr(self, "_p64_row", None) is not None and self._p64_row.parent is not None:
-                return
-            box = self.heard_lbl.parent.parent.parent          # label -> scroll -> answer card
-            holder = box.parent
-            row = BoxLayout(size_hint_y=None, height=dp(42), spacing=dp(6))
-            self._p64_row = row
-            self._p64_i = 0
-            self._p64_fill()
-            holder.add_widget(row, index=holder.children.index(box))
-        except Exception:
-            self._p64_row = None
-
-    def _p64_fill(self):
-        row = self._p64_row
-        row.clear_widgets()
-        for label, cmd in CHIP_SETS[self._p64_i % len(CHIP_SETS)]:
-            b = PillButton(label, size_hint_y=None, height=dp(40))
-            try:
-                b.children[0].font_size = sp(13)
-            except Exception:
-                pass
-            b.bind(on_release=lambda w, c=cmd, l=label: self._p64_chip(c, l))
-            row.add_widget(b)
-
-    def _p64_rotate(self):
-        try:
-            if getattr(self, "_p64_row", None) is not None and self._p64_row.parent is not None:
-                self._p64_i += 1
-                self._p64_fill()
-        except Exception:
-            pass
-
-    def _p64_chip(self, cmd, label):
-        try:
-            if cmd == "hello":
-                return self.say("Hello! Boliye, main sun rahi hoon.")
-            if cmd == "time":
-                return self.say("Abhi %s baje hain." % datetime.datetime.now().strftime("%I:%M %p"))
-            if cmd == "joke":
-                return self.run_command("ek joke sunao")
-            self.run_command(cmd)
-        except Exception as e:
-            try:
-                self.say("Error: %s" % str(e)[:60])
-            except Exception:
-                pass
 
     # chips also work as spoken/typed words: "hello"
     def _p64_hello(self, t):
