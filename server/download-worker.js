@@ -8,6 +8,8 @@
 //                   their own key (secret GEMINI_KEY). Turn it off: set secret KEY_OFF = 1
 //   /owner?pass= -> checks the owner password (secret ADMIN_PASS, same as your admin password)
 //   /perm?id=    -> what this phone may use (plan, features, apps) - the app asks on start
+//   /s/<name>    -> websites made inside ShutUp ("website banao"), /site/save, /site/img, /img/<id>.jpg
+//   /sitemap.xml, /robots.txt -> so Google can find those websites (all stored in KV)
 //   /panel       -> YOUR plans page: every user, their plan, features, apps, daily limit
 //                   (needs a KV namespace bound as  KV  - Settings > Bindings > KV namespace)
 // Optional: block updates for some phones -> secret HOLD = "id1,id2"
@@ -164,10 +166,78 @@ async function panelApi(req, env) {
   return Response.json({ ok: false });
 }
 
+
+// ---------------------------------------------------------------- websites made in ShutUp
+const SITE_MAX = 900000;
+function slugOk(s) { return /^[a-z0-9][a-z0-9-]{1,38}[a-z0-9]$/.test(s || ""); }
+async function siteSave(req, env, origin) {
+  const b = await req.json().catch(() => ({}));
+  const id = String(b.id || ""), html = String(b.html || "");
+  let slug = String(b.slug || "").toLowerCase();
+  if (!id || !html) return Response.json({ ok: false, error: "khali website" });
+  if (html.length > SITE_MAX) return Response.json({ ok: false, error: "website bohat bari hai" });
+  if (!slugOk(slug)) slug = "site-" + Date.now().toString(36);
+  const blocked = await env.KV.get("siteblock:" + id);
+  if (blocked) return Response.json({ ok: false, error: "blocked" });
+  let meta = JSON.parse((await env.KV.get("sitemeta:" + slug)) || "null");
+  if (meta && meta.id !== id) {                 // name taken by another phone -> new name
+    slug = (slug.slice(0, 32) + "-" + Math.random().toString(36).slice(2, 6));
+    meta = null;
+  }
+  const mine = JSON.parse((await env.KV.get("sites:" + id)) || "[]");
+  if (!mine.includes(slug)) {
+    if (mine.length >= 20) return Response.json({ ok: false, error: "20 websites ki had poori" });
+    mine.push(slug);
+    await env.KV.put("sites:" + id, JSON.stringify(mine));
+  }
+  await env.KV.put("site:" + slug, html);
+  await env.KV.put("sitemeta:" + slug, JSON.stringify({ id, title: String(b.title || slug).slice(0, 80),
+                                                       t: Date.now() }));
+  return Response.json({ ok: true, slug, url: origin + "/s/" + slug });
+}
+async function imgSave(req, env, origin) {
+  const b = await req.json().catch(() => ({}));
+  const id = String(b.id || ""), data = String(b.data || "");
+  if (!id || !data) return Response.json({ ok: false, error: "khali picture" });
+  if (data.length > 2000000) return Response.json({ ok: false, error: "picture bohat bari" });
+  const name = Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
+  const bin = Uint8Array.from(atob(data), c => c.charCodeAt(0));
+  await env.KV.put("img:" + name, bin.buffer, { metadata: { id } });
+  return Response.json({ ok: true, url: origin + "/img/" + name + ".jpg" });
+}
+async function siteRoutes(req, env, url) {
+  const p = url.pathname, origin = url.origin;
+  if (p === "/site/save" && req.method === "POST") return siteSave(req, env, origin);
+  if (p === "/site/img" && req.method === "POST") return imgSave(req, env, origin);
+  if (p.startsWith("/s/")) {
+    const slug = p.slice(3).replace(/\/+$/, "").toLowerCase();
+    const html = slugOk(slug) ? await env.KV.get("site:" + slug) : null;
+    if (!html) return new Response("Website nahi mili", { status: 404 });
+    return new Response(html, { headers: { "content-type": "text/html; charset=utf-8",
+                                           "cache-control": "public, max-age=60" } });
+  }
+  if (p.startsWith("/img/")) {
+    const name = p.slice(5).replace(/\.jpg$/, "");
+    const v = await env.KV.get("img:" + name, "arrayBuffer");
+    if (!v) return new Response("", { status: 404 });
+    return new Response(v, { headers: { "content-type": "image/jpeg", "cache-control": "public, max-age=604800" } });
+  }
+  if (p === "/robots.txt")
+    return new Response("User-agent: *\nAllow: /s/\nAllow: /img/\nDisallow: /panel\nSitemap: " + origin + "/sitemap.xml\n");
+  if (p === "/sitemap.xml") {
+    const l = await env.KV.list({ prefix: "sitemeta:" });
+    const urls = l.keys.map(k => "<url><loc>" + origin + "/s/" + k.name.slice(9) + "</loc></url>").join("");
+    return new Response('<?xml version="1.0" encoding="UTF-8"?><urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">'
+                        + urls + "</urlset>", { headers: { "content-type": "application/xml" } });
+  }
+  return null;
+}
+
 export default {
   async fetch(req, env) {
     const url = new URL(req.url);
     try {
+      if (env.KV) { const sr = await siteRoutes(req, env, url); if (sr) return sr; }
       if (url.pathname === "/panel") return new Response(PANEL, { headers: { "content-type": "text/html; charset=utf-8" } });
       if (url.pathname === "/panel/api" && req.method === "POST") return panelApi(req, env);
       if (url.pathname === "/perm") {
