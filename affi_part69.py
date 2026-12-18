@@ -101,13 +101,12 @@ class AppPart69:
         return out
 
     # ------------------------------------------------------------ screen
-    def open_setup(self, *a):
-        self._p69_queue = [s[0] for s in self._p69_missing()]
+    def open_setup(self, *a, required_only=False):
+        self._p69_queue = [s[0] for s in self._p69_missing(include_optional=not required_only)]
         self._p69_total = len(self._p69_queue)
         self._p69_skipped = set()
         self._p69_tries = {}
         if not self._p69_queue:
-            self.say("Sab permissions pehle se on hain.")
             return
         if getattr(self, "_p69_view", None):
             return self._p69_show()
@@ -151,7 +150,6 @@ class AppPart69:
             self.save_settings()
             self._p69_title.text = "[color=33dd66]All done![/color]"
             self._p69_why.text = "ShutUp is fully ready."
-            self.say("Sab ho gaya! Ab ShutUp poori tarah tayyar hai.")
             Clock.schedule_once(lambda dt: self._p69_close(), 1.5)
             return
         n = self._p69_total - len(self._p69_queue) + 1
@@ -183,7 +181,6 @@ class AppPart69:
             if n >= 2 and st[0] in ("Mic", "Notifications", "SMS, contacts, call", "Location", "Camera aur photos"):
                 # popup was refused before ("don't ask again") - open ShutUp's own permissions page
                 self._p59_start("android.settings.APPLICATION_DETAILS_SETTINGS", pkg_uri=True)
-                self.say("Permissions kholein aur " + P69_EN.get(st[0], (st[0],))[0] + " Allow karein.")
                 self._p69_hint.text = "Open Permissions and Allow " + P69_EN.get(st[0], (st[0],))[0] + ", then come back."
             else:
                 st[3]()
@@ -229,6 +226,20 @@ class AppPart69:
             pass
         if v:
             v.dismiss()
+            Clock.schedule_once(lambda dt: self._p69_relisten(), 1.0)
+
+    def _p69_relisten(self):
+        # settings pages pause the app (Live hangs up); mic permission may have come late.
+        try:
+            self._p31_failed = False
+            self._p31_errs = 0
+        except Exception:
+            pass
+        try:
+            if getattr(self, "listening_on", False):
+                self.restart_listening()
+        except Exception:
+            pass
 
     # ------------------------------------------------------------ hooks
     def on_start(self):
@@ -244,8 +255,8 @@ class AppPart69:
 
     def _p69_auto(self):
         try:
-            if self._p69_missing():
-                self.open_setup()
+            if self._p69_missing(include_optional=False):
+                self.open_setup(required_only=True)
         except Exception:
             pass
 

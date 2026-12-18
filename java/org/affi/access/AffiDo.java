@@ -159,8 +159,8 @@ public class AffiDo {
     private static boolean reallyOpened(String pkg) {
         try {
             if (AffiAccess.instance == null || Looper.myLooper() == Looper.getMainLooper()) return true;
-            for (int i = 0; i < 9; i++) {
-                Thread.sleep(300);
+            for (int i = 0; i < 27; i++) {          // look every 0.1 s, answer as soon as it is open
+                Thread.sleep(100);
                 String cur = AffiAccess.currentPkg();
                 if (cur != null && cur.equals(pkg)) return true;
             }
