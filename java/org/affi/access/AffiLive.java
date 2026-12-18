@@ -330,6 +330,17 @@ public class AffiLive {
         } catch (Exception ignored) { }
     }
 
+    /** A picture (JPEG, base64) of his screen, so Gemini can see it; then a question about it. */
+    public static void sendImage(String b64, String text) {
+        try {
+            if (ws == null) return;
+            JSONObject img = new JSONObject().put("realtimeInput", new JSONObject()
+                    .put("video", new JSONObject().put("data", b64).put("mimeType", "image/jpeg")));
+            ws.send(img.toString());
+            if (text != null && text.length() > 0) sendText(text);
+        } catch (Exception ignored) { }
+    }
+
     /** Text typed in the app, sent into the same live conversation. */
     public static void sendText(String text) {
         try {

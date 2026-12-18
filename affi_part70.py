@@ -13,7 +13,7 @@ from kivy.clock import Clock
 
 READ_SCREEN = {
     "name": "read_screen",
-    "description": ("YOU CAN SEE HIS SCREEN: returns all the text that is on his phone screen right now "
+    "description": ("YOU CAN SEE HIS SCREEN: sends you a picture of his screen plus all the text that is on his phone screen right now "
                     "(story, post, message, article, comments, any app). Call it whenever he says read this, "
                     "ye kya likha hai, story sunao, screen parho, ispe kya hai, explain this. Then read it out "
                     "or explain it in his language. Never say you can't see the screen."),
@@ -75,6 +75,43 @@ class AppPart70:
         except Exception as e:
             return "could not read the screen: %s" % e
 
+    def _p70_see(self, question):
+        """Picture of the screen + its text go to Gemini so she really SEES it."""
+        L = self._live()
+        if time.time() - getattr(self, "_p70_seen_at", 0) < 4:
+            return                                   # already sent one just now
+        self._p70_seen_at = time.time()
+        txt = self._p70_screen()
+        try:
+            S = autoclass("org.affi.access.AffiShot")
+            S.take()
+        except Exception as e:
+            S = None
+            self._p70_note("screen picture: %s" % e)
+        t0 = time.time()
+
+        def wait(dt):
+            st = str(S.state()) if S is not None else "error"
+            if st == "busy" and time.time() - t0 < 3:
+                return Clock.schedule_once(wait, 0.15)
+            msg = question + "\n" + txt
+            if st == "ok":
+                try:
+                    L.sendImage(str(S.b64()), "[The picture just sent is his phone screen right now. " + msg + "]")
+                    return
+                except Exception as e:
+                    self._p70_note("screen picture send: %s" % e)
+            elif S is not None:
+                self._p70_note("screen picture: " + str(S.error()))
+            self._p70_send(L, "[" + msg + "]")
+        Clock.schedule_once(wait, 0.2)
+
+    def _p70_note(self, t):
+        try:
+            self.heard_lbl.text = "> " + t
+        except Exception:
+            pass
+
     def _p31_tool(self, raw):
         try:
             c = json.loads(raw)
@@ -82,11 +119,13 @@ class AppPart70:
             return super()._p31_tool(raw)
         if c.get("name") != "read_screen":
             return super()._p31_tool(raw)
-        res = self._p70_screen()
         try:
-            self._live().sendToolResult(str(c.get("id", "")), "read_screen", res)
+            self._live().sendToolResult(str(c.get("id", "")), "read_screen",
+                                        "A picture of his screen and its text are being sent to you now - "
+                                        "look at it and answer him.")
         except Exception:
             pass
+        Clock.schedule_once(lambda dt: self._p70_see("Look at it and answer what he asked, in his language."), 0.1)
         return None
 
     def _p31_system(self):
@@ -128,9 +167,9 @@ class AppPart70:
         self._p70_h_done = h
         L = self._live()
         if SCREEN_RE.search(h):
-            Clock.schedule_once(lambda dt: self._p70_send(L, "[He asked about his screen. Here is what is on it - "
-                                                          "read it out or explain it, in his language, now.]\n"
-                                                          + self._p70_screen()))
+            Clock.schedule_once(lambda dt: self._p70_see(
+                "He asked about his screen: describe/read what you see (story, picture, post, text) "
+                "or answer his question about it, in his language, now. Do not call read_screen again."))
             return
         if SEARCH_RE.search(h):
             q = " ".join(SEARCH_FILL.sub(" ", h).split()).strip(" .,!?۔")
@@ -206,10 +245,7 @@ class AppPart70:
         self.say = lambda *a, **k: None          # Live already talks; no second voice
         try:
             if kind == "read_screen":
-                try:
-                    self._live().sendText("(screen) " + self._p70_screen())
-                except Exception:
-                    pass
+                Clock.schedule_once(lambda dt: self._p70_see("Look at it and answer what he asked, in his language."))
             elif kind == "phone_action":
                 self.do_action(args)
             else:
