@@ -127,6 +127,10 @@ public class AffiLive {
      * read all text on the screen AND send a picture of the screen, so she can describe it.
      */
     private static volatile String wantPkg = "";
+    // screen pictures to Gemini are off for now: a picture may make the Live call drop (then she goes
+    // silent). Screen TEXT is always sent.
+    public static volatile boolean sendPictures = false;
+    public static void setPictures(boolean on) { sendPictures = on; }
 
     /** Google search opened in the browser he named (Brave, Chrome ...) - default browser otherwise. */
     private static boolean searchIn(String q, String pkg) {
@@ -150,10 +154,11 @@ public class AffiLive {
     // ---------- the app itself understands "padho / read" and "search karo" (works in background) ----------
     private static final StringBuilder jHeard = new StringBuilder();
     private static volatile long jHeardAt = 0;
-    private static final String[] READ_W = {"padho", "parho", "padh", "parh", "read", "reed", "पढ़", "पढ",
+    private static final String[] READ_W = {"padho", "parho", "padh", "parh", "read", "reed", "पढ़", "पढ", "\u095d",
+            "پڑھو", "پڑھ", "ریڈ", "کیا لکھا", "سکرین", "اسکرین",
             "पड़ो", "रीड", "kya likha", "क्या लिखा", "स्क्रीन", "screen"};
     private static final String[] SEARCH_W = {"search", "sarch", "सर्च", "dhoond", "dhund", "ढूंढ", "ढूँढ",
-            "khoj", "खोज", "talash", "तलाश"};
+            "khoj", "खोज", "talash", "तलाश", "سرچ", "ڈھونڈ", "تلاش", "کھوج"};
     private static final java.util.Set<String> STOP = new java.util.HashSet<String>(java.util.Arrays.asList(
             "search", "sarch", "सर्च", "karo", "kar", "kro", "karein", "करो", "कर", "करें", "करिए", "do", "दो",
             "aur", "और", "or", "and", "mein", "me", "में", "pe", "par", "पे", "पर", "google", "गूगल", "ko", "को",
@@ -171,8 +176,29 @@ public class AffiLive {
     }
 
     private static volatile long lastAuto = 0;
+    private static final java.util.Set<String> NAME_STOP = new java.util.HashSet<String>(java.util.Arrays.asList(
+            "karo", "kar", "kro", "करो", "कर", "do", "दो", "aur", "और", "or", "and", "mein", "me", "में", "pe",
+            "par", "पे", "पर", "ko", "को", "ki", "की", "ka", "का", "zara", "ज़रा", "जरा", "please", "app", "ऐप",
+            "ایپ", "کرو", "کر", "دو", "اور", "میں", "پر", "کو", "ذرا", "mujhe", "मुझे", "مجھے", "ye", "यह", "ये",
+            "phir", "फिर", "پھر", "hello", "हेलो", "ہیلو", "the", "my", "meri", "मेरी", "mera", "मेरा"));
+    private static final java.util.Map<String, String> APP_NAMES = new java.util.HashMap<String, String>();
+    static {
+        String[][] a = {{"क्रोम", "chrome"}, {"ब्रेव", "brave"}, {"ब्रू", "brave"}, {"ब्रीव", "brave"}, {"यूट्यूब", "youtube"},
+                {"व्हाट्सएप", "whatsapp"}, {"व्हाट्सऐप", "whatsapp"}, {"टर्मक्स", "termux"}, {"मैप्स", "maps"}, {"मैप", "maps"},
+                {"जीमेल", "gmail"}, {"फेसबुक", "facebook"}, {"इंस्टाग्राम", "instagram"}, {"इंस्टा", "instagram"},
+                {"कैमरा", "camera"}, {"गैलरी", "gallery"}, {"सेटिंग", "settings"}, {"सेटिंग्स", "settings"},
+                {"टिकटॉक", "tiktok"}, {"स्नैपचैट", "snapchat"}, {"टेलीग्राम", "telegram"}, {"मैसेज", "messages"},
+                {"कैलकुलेटर", "calculator"}, {"प्ले स्टोर", "play store"}, {"गूगल", "google"}, {"फोन", "phone"},
+                {"کروم", "chrome"}, {"بریو", "brave"}, {"برو", "brave"}, {"یوٹیوب", "youtube"}, {"واٹس ایپ", "whatsapp"},
+                {"واٹساپ", "whatsapp"}, {"فیس بک", "facebook"}, {"انسٹاگرام", "instagram"}, {"انسٹا", "instagram"},
+                {"ٹرمکس", "termux"}, {"میپس", "maps"}, {"میپ", "maps"}, {"جی میل", "gmail"}, {"ٹک ٹاک", "tiktok"},
+                {"سنیپ چیٹ", "snapchat"}, {"ٹیلیگرام", "telegram"}, {"کیمرہ", "camera"}, {"کیمرا", "camera"},
+                {"گیلری", "gallery"}, {"سیٹنگ", "settings"}, {"سیٹنگز", "settings"}, {"میسج", "messages"},
+                {"کیلکولیٹر", "calculator"}, {"پلے سٹور", "play store"}, {"گوگل", "google"}, {"فون", "phone"}};
+        for (String[] p : a) APP_NAMES.put(p[0], p[1]);
+    }
     private static final String[] OPEN_W = {"open", "opan", "ओपन", "kholo", "khol", "खोलो", "खोल", "kholen",
-            "खोलें", "खोलिए", "chalu", "चालू"};
+            "खोलें", "खोलिए", "chalu", "चालू", "کھولو", "کھول", "اوپن", "کھولیں"};
     private static final String[] BACK_W = {"wapas jao", "वापस जाओ", "back karo", "बैक", "go back", "peeche"};
     private static final String[] HOME_W = {"home screen", "होम स्क्रीन", "home pe", "होम पे", "band karo app",
             "app band", "ऐप बंद", "बंद करो"};
@@ -258,7 +284,8 @@ public class AffiLive {
             StringBuilder nm = new StringBuilder();
             for (int i = Math.max(0, before.length - 3); i < before.length; i++) {
                 String w = before[i];
-                if (w.length() == 0 || STOP.contains(w) || w.equals("app") || w.equals("ऐप")) continue;
+                if (w.length() == 0 || NAME_STOP.contains(w)) continue;
+                if (APP_NAMES.containsKey(w)) w = APP_NAMES.get(w);
                 nm.append(w).append(' ');
             }
             final String name = nm.toString().trim();
@@ -333,7 +360,7 @@ public class AffiLive {
                     String text = "";
                     try { text = AffiAccess.screenText(); } catch (Throwable ignored) { }
                     boolean pic = false;
-                    if (AffiShot.take()) {
+                    if (sendPictures && AffiShot.take()) {
                         for (int i = 0; i < 30 && "busy".equals(AffiShot.state()); i++) Thread.sleep(100);
                         if ("ok".equals(AffiShot.state())) {
                             sendImage(AffiShot.b64());
