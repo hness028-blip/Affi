@@ -85,6 +85,39 @@ class AppPart64:
         Clock.schedule_interval(lambda dt: self._p64_hint(), 6)
         return r
 
+    def _p64_chips(self):
+        """Small tap-able suggestion chips right under the answer text (fully guarded)."""
+        try:
+            from kivy.uix.boxlayout import BoxLayout
+            lbl = getattr(self, "heard_lbl", None)
+            par = getattr(lbl, "parent", None)
+            if lbl is None or par is None or not isinstance(par, BoxLayout):
+                return
+            if getattr(self, "_p64_row", None) is not None and self._p64_row.parent is not None:
+                return
+            row = BoxLayout(orientation="horizontal", size_hint_y=None, height=dp(38), spacing=dp(6))
+            idx = list(reversed(par.children)).index(lbl)
+            par.add_widget(row, index=len(par.children) - idx - 1)
+            self._p64_row = row
+            self._p64_ci = -1
+            self._p64_rotate()
+        except Exception:
+            self._p64_row = None
+
+    def _p64_rotate(self):
+        try:
+            row = getattr(self, "_p64_row", None)
+            if row is None or row.parent is None:
+                return
+            self._p64_ci = (getattr(self, "_p64_ci", -1) + 1) % len(CHIP_SETS)
+            row.clear_widgets()
+            for label, cmd in CHIP_SETS[self._p64_ci]:
+                b = PillButton(label)
+                b.bind(on_release=lambda w, c=cmd: self.run_command(c))
+                row.add_widget(b)
+        except Exception:
+            pass
+
     # ---------------- rotating "say: ..." hint while idle ----------------
     def _p64_hint(self):
         try:
