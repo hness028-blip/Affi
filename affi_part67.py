@@ -299,7 +299,73 @@ class AppPart67:
         except Exception:
             pass
 
+    # facts she saved while another app was open (AffiLive.java writes files/live_memory.txt)
+    def _p67_pull_memories(self):
+        import os as _os
+        try:
+            path = None
+            try:
+                D = autoclass("org.affi.access.AffiDo")
+                if D.app is not None:
+                    path = _os.path.join(str(D.app.getFilesDir().getAbsolutePath()), "live_memory.txt")
+            except Exception:
+                pass
+            if not path or not _os.path.exists(path):
+                path = _os.path.join(self.user_data_dir, "live_memory.txt")
+            if not _os.path.exists(path):
+                return
+            with open(path, encoding="utf-8") as f:
+                lines = [x.strip() for x in f.read().splitlines() if x.strip()]
+            _os.remove(path)
+            mem = list(getattr(self, "memories", []) or [])
+            for x in lines:
+                if x not in mem:
+                    mem.append(x)
+            self.memories = mem[-80:]
+            self.save_json("affi_memory.json", self.memories)
+        except Exception as e:
+            write_crash("p67 mem: %s" % e)
+
+    def _p67_show_memories(self):
+        self._p67_pull_memories()
+        mem = list(getattr(self, "memories", []) or [])
+        log = list(getattr(self, "_p28_log", None) or self.load_json("affi_log.json", []) or [])
+        lines = []
+        if mem:
+            lines.append("Yaad hai (%d):" % len(mem))
+            lines += ["- " + roman_urdu(str(x)) for x in mem[-20:]]
+        else:
+            lines.append("Abhi koi khaas baat save nahi. Kahein: 'yaad rakho ...'")
+        talk = [x for x in log if isinstance(x, dict)][-12:]
+        if talk:
+            lines.append("")
+            lines.append("Pichli baatein:")
+            for x in talk:
+                who = "Aap" if x.get("w") == "u" else "ShutUp"
+                lines.append("%s: %s" % (who, roman_urdu(str(x.get("x", "")))[:120]))
+        try:
+            self.heard_lbl.text = "\n".join(lines)
+        except Exception:
+            pass
+        try:
+            from kivy.uix.popup import Popup
+            from kivy.uix.label import Label
+            from kivy.uix.scrollview import ScrollView
+            lb = Label(text="\n".join(lines), size_hint_y=None, halign="left", valign="top",
+                       text_size=(dp(300), None), font_size=dp(14))
+            lb.bind(texture_size=lambda w, ts: setattr(w, "height", ts[1]))
+            sv = ScrollView()
+            sv.add_widget(lb)
+            Popup(title="Memories", content=sv, size_hint=(0.92, 0.8)).open()
+        except Exception as e:
+            write_crash("p67 mem popup: %s" % e)
+
     def run_command(self, text, original=None):
+        t0 = " ".join((original or text or "").lower().strip(" .!?").split())
+        if t0 in ("kya yaad hai", "tumhe kya yaad hai", "what do you remember", "memory", "memories",
+                  "yaad dikhao", "meri baatein"):
+            self._p67_show_memories()
+            return None
         t = " ".join((original or text or "").lower().strip(" .!?").split())
         if t in ("model badlo", "model change", "next model", "dusra model", "doosra model"):
             self._p67_next_model()
