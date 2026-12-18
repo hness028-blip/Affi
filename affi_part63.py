@@ -168,11 +168,34 @@ class AppPart63:
             except Exception:
                 pass
 
+    def _p63_close_name(self, t):
+        """'whatsapp band karo', 'youtube ko close kar do', 'close chrome' -> app name (whole words only)."""
+        m = re.match(r"^(?:(.+?)\s+(?:ko\s+)?(?:band|close)\s+(?:karo|kar do|kardo|kro|kar de)|"
+                     r"(?:close|band)\s+(?:karo\s+)?(.+))$", t)
+        if not m:
+            return None
+        name = (m.group(1) or m.group(2) or "").strip()
+        name = " ".join(w for w in name.split() if w not in ("app", "ko", "ki", "ka", "ye", "yeh", "ab", "please"))
+        if not name or re.search(r"\b(wifi|wi-fi|bluetooth|torch|flashlight|mic|microphone|background|live|call mode|"
+                                 r"noise|lock|screen|data|hotspot|gps|location|sound|gemini|owner|mode|kaan|"
+                                 r"termux live|volume|brightness|airplane|flight)\b", name):
+            return None
+        return name
+
     def _p31_tool(self, raw):
         try:
             c = json.loads(raw)
         except Exception:
             return super()._p31_tool(raw)
+        if c.get("name") == "phone_action" and str((c.get("args") or {}).get("a", "")) == "close_app" \
+                and str((c.get("args") or {}).get("name", "")).strip():
+            nm = str(c["args"]["name"]).strip()
+            Clock.schedule_once(lambda dt: self.close_app(nm))
+            try:
+                self._live().sendToolResult(str(c.get("id", "")), "phone_action", "%s band kar rahi hoon" % nm)
+            except Exception:
+                pass
+            return None
         if c.get("name") != "make_image":
             return super()._p31_tool(raw)
         idea = str((c.get("args") or {}).get("idea", "")).strip() or "beautiful landscape"
@@ -213,6 +236,23 @@ class AppPart63:
         if UNLOCK_ALL.search(t) and hasattr(self, "_p57_off"):
             self._p57_off()
             return None
+        if hasattr(self, "_p54_read_screen") and re.search(
+                r"\b(screen|isko|ye|yeh|is page|page)\b.*\b(parho|padho|parh|padh|read|sunao|bolo)\b|"
+                r"\bread (the |my )?screen\b|screen (par|pe|per) kya (likha|hai)", t) \
+                and not re.search(r"\b(band|off|lock|screenshot|record|brightness|timeout)\b", t):
+            try:
+                self._p54_read_screen()
+                return None
+            except Exception:
+                pass
+        nm = self._p63_close_name(t)
+        if nm and len(t.split()) <= 6:
+            try:
+                if self.find_package(nm):
+                    self.close_app(nm)
+                    return None
+            except Exception:
+                pass
         idea = _img_idea(t)
         if idea and hasattr(self, "image_create"):
             self.image_create(idea)
