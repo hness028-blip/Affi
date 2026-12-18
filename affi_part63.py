@@ -143,6 +143,7 @@ class AppPart63:
         except Exception:
             info = None
         box = getattr(self, "_p63_box", None)
+        self._p63_top(info)
         if not info:
             if box is not None and box.parent is not None:
                 stats.remove_widget(box)
@@ -157,6 +158,33 @@ class AppPart63:
         if box.parent is None:
             stats.add_widget(box, index=0)
         self._p63_val.text = ("%d%%" % info["battery"]) if info["battery"] is not None else "ON"
+
+    def _p63_top(self, info):
+        """Big earbuds battery pill at the top, next to ShutUp, while earbuds are connected."""
+        try:
+            top = self.set_btn.parent
+        except Exception:
+            return
+        pill = getattr(self, "_p63_pill", None)
+        if not info:
+            if pill is not None and pill.parent is not None:
+                pill.parent.remove_widget(pill)
+            return
+        if pill is None:
+            pill = PillButton("Buds --", size_hint_x=None, width=dp(118))
+            pill.bind(on_release=lambda *a: self.earbuds_panel())
+            self._p63_pill = pill
+        if pill.parent is None:
+            top.add_widget(pill)
+        lv = info.get("battery")
+        txt = ("Buds %d%%" % lv) if lv is not None else "Buds ON"
+        try:
+            pill.children[0].text = txt
+            col = (0.2, 0.9, 0.45, 1) if (lv is None or lv > 40) else ((1, 0.8, 0.2, 1) if lv > 15 else (1, 0.3, 0.3, 1))
+            pill.children[0].color = col
+            pill.border_color.rgba = col
+        except Exception:
+            pass
 
     # ------------------------------------------------------------ company app / ANC
     def _p63_launch(self, pkg):
