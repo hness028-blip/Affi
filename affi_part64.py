@@ -12,6 +12,8 @@
 import datetime
 import re
 
+from kivy.clock import Clock
+
 from affi_base import *  # noqa
 from affi_widgets import *  # noqa
 
@@ -65,7 +67,77 @@ def _parse_date(txt):
         return None
 
 
+CHIP_SETS = [
+    [("Hello", "hello"), ("Open YouTube", "youtube kholo"), ("Time?", "time"), ("Weather", "weather")],
+    [("Say hello", "hello"), ("Open WhatsApp", "whatsapp kholo"), ("Kharcha", "kharcha dikhao"), ("Joke", "joke")],
+    [("Hello", "hello"), ("Open Chrome", "chrome kholo"), ("List", "list dikhao"), ("Daily report", "subah ki report")],
+]
+
+
 class AppPart64:
+
+    # ---------------- suggestion chips under the answer text (read one aloud or tap it) ----------------
+    def on_start(self):
+        r = super().on_start()
+        Clock.schedule_once(lambda dt: self._p64_chips(), 4)
+        Clock.schedule_interval(lambda dt: self._p64_rotate(), 12)
+        return r
+
+    def _p64_chips(self):
+        try:
+            if getattr(self, "_p64_row", None) is not None and self._p64_row.parent is not None:
+                return
+            box = self.heard_lbl.parent.parent.parent          # label -> scroll -> answer card
+            holder = box.parent
+            row = BoxLayout(size_hint_y=None, height=dp(42), spacing=dp(6))
+            self._p64_row = row
+            self._p64_i = 0
+            self._p64_fill()
+            holder.add_widget(row, index=holder.children.index(box))
+        except Exception:
+            self._p64_row = None
+
+    def _p64_fill(self):
+        row = self._p64_row
+        row.clear_widgets()
+        for label, cmd in CHIP_SETS[self._p64_i % len(CHIP_SETS)]:
+            b = PillButton(label, size_hint_y=None, height=dp(40))
+            try:
+                b.children[0].font_size = sp(13)
+            except Exception:
+                pass
+            b.bind(on_release=lambda w, c=cmd, l=label: self._p64_chip(c, l))
+            row.add_widget(b)
+
+    def _p64_rotate(self):
+        try:
+            if getattr(self, "_p64_row", None) is not None and self._p64_row.parent is not None:
+                self._p64_i += 1
+                self._p64_fill()
+        except Exception:
+            pass
+
+    def _p64_chip(self, cmd, label):
+        try:
+            if cmd == "hello":
+                return self.say("Hello! Boliye, main sun rahi hoon.")
+            if cmd == "time":
+                return self.say("Abhi %s baje hain." % datetime.datetime.now().strftime("%I:%M %p"))
+            if cmd == "joke":
+                return self.run_command("ek joke sunao")
+            self.run_command(cmd)
+        except Exception as e:
+            try:
+                self.say("Error: %s" % str(e)[:60])
+            except Exception:
+                pass
+
+    # chips also work as spoken/typed words: "hello"
+    def _p64_hello(self, t):
+        if t in ("hello", "hi", "say hello", "hello bolo", "salam", "assalam o alaikum", "assalamualaikum"):
+            self.say("Hello! Boliye, main sun rahi hoon.")
+            return True
+        return False
 
     # ------------------------------------------------------------ helpers
     def _p64_out(self, title, text, spoken=None):
@@ -292,7 +364,7 @@ class AppPart64:
     def run_command(self, text, original=None):
         t = " ".join((text or "").lower().strip(" .!?،").split())
         try:
-            if t and (self._p64_report(t) or self._p64_kharcha(t) or self._p64_udhaar(t)
+            if t and (self._p64_hello(t) or self._p64_report(t) or self._p64_kharcha(t) or self._p64_udhaar(t)
                       or self._p64_list(t) or self._p64_countdown(t)):
                 return None
         except Exception as e:
