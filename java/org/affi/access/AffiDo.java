@@ -155,6 +155,32 @@ public class AffiDo {
         return false;
     }
 
+    /** Android can silently block a start from the background. Wait and look at what is really on screen. */
+    private static boolean reallyOpened(String pkg) {
+        try {
+            if (AffiAccess.instance == null || Looper.myLooper() == Looper.getMainLooper()) return true;
+            for (int i = 0; i < 9; i++) {
+                Thread.sleep(300);
+                String cur = AffiAccess.currentPkg();
+                if (cur != null && cur.equals(pkg)) return true;
+            }
+            return false;
+        } catch (Exception e) {
+            return true;
+        }
+    }
+
+    private static final String BLOCKED = "open nahi ho saki - phone ne background se app kholne se roka. "
+            + "Settings mein ShutUp ke liye 'Display over other apps' aur 'Pop-ups in background' on karein";
+
+    /** Opens a link/map in a given app and checks that the app really came to the front. */
+    public static String viewIn(String uri, String pkg) {
+        Intent it = new Intent(Intent.ACTION_VIEW, Uri.parse(uri));
+        if (pkg != null && pkg.length() > 0) it.setPackage(pkg);
+        if (!start(it)) return "open nahi ho saki";
+        return pkg == null || pkg.length() == 0 || reallyOpened(pkg) ? "opened" : BLOCKED;
+    }
+
     public static String openApp(String name) {
         Context c = ctx();
         if (c == null) return "failed: no context";
@@ -183,7 +209,12 @@ public class AffiDo {
         Intent it = new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER);
         it.setComponent(new ComponentName(best.activityInfo.packageName, best.activityInfo.name));
         it.addFlags(Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED);
-        return start(it) ? "opened " + best.loadLabel(pm) : "open nahi ho saki";
+        if (!start(it)) return "open nahi ho saki";
+        if (!reallyOpened(best.activityInfo.packageName)) {
+            start(it);                                   // one more try
+            if (!reallyOpened(best.activityInfo.packageName)) return BLOCKED;
+        }
+        return "opened " + best.loadLabel(pm);
     }
 
     private static int similar(String a, String b) {           // edit distance -> 0..45

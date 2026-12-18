@@ -529,19 +529,25 @@ class AppPart54:
 
     # ================================================================ maps
     def _p54_nav(self, kind, value):
-        try:
-            if kind == "link":
-                self._p54_intent("android.intent.action.VIEW", value)
-            else:
-                uri = "google.navigation:q=" + urllib.parse.quote(value)
+        def work():
+            try:
+                D = autoclass("org.affi.access.AffiDo")
+                if kind == "link":
+                    r = str(D.viewIn(value, ""))
+                else:
+                    r = str(D.viewIn("google.navigation:q=" + urllib.parse.quote(value), "com.google.android.apps.maps"))
+                    if r != "opened":
+                        r = str(D.viewIn("geo:0,0?q=" + urllib.parse.quote(value), ""))
+                if r == "opened":
+                    Clock.schedule_once(lambda dt: self.say("Map laga diya."), 0)
+                else:
+                    Clock.schedule_once(lambda dt: self.say(r), 0)
+            except Exception:
                 try:
-                    self._p54_intent("android.intent.action.VIEW", uri, "com.google.android.apps.maps")
+                    self.open_url("https://www.google.com/maps/dir/?api=1&destination=" + urllib.parse.quote(value))
                 except Exception:
-                    self._p54_intent("android.intent.action.VIEW", "geo:0,0?q=" + urllib.parse.quote(value))
-            self.say("Map laga diya.")
-        except Exception as e:
-            self.open_url("https://www.google.com/maps/dir/?api=1&destination=" + urllib.parse.quote(value))
-            self.say("Map khol diya.")
+                    pass
+        threading.Thread(target=work, daemon=True).start()
 
     def _p54_say_place(self, kind, value):
         if kind == "addr":
