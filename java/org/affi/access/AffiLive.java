@@ -211,7 +211,9 @@ public class AffiLive {
             String sys = systemText + " He talks slowly and mixes Urdu, Punjabi and English: "
                     + "wait for him to finish, understand the meaning even if words are unclear, and "
                     + "ask him to repeat only when you really could not understand. Do phone jobs "
-                    + "at once with the tools, no confirmation questions.";
+                    + "at once with the tools, no confirmation questions. LANGUAGE: whoever talks to you, in ANY "
+                    + "language in the world, switch to that exact language immediately and answer in it, "
+                    + "and switch again whenever the speaker changes language.";
             setup.put("systemInstruction", new JSONObject().put("parts",
                     new JSONArray().put(new JSONObject().put("text", sys))));
             if (advanced) {
