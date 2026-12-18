@@ -73,9 +73,9 @@ const FEATURES = ["chat", "live", "tools", "pdf", "termux", "code", "github", "a
 const FEATURE_NAMES = { chat: "Chat", live: "Live voice call", tools: "Tools", pdf: "PDF",
   termux: "Termux", code: "Code runner", github: "GitHub", agent: "Agent (phone ke kaam)" };
 const PLANS = {
-  Basic: { features: ["chat"], apps: "", chat: 30, live: 0 },
-  Pro:   { features: ["chat", "live", "tools", "pdf"], apps: "whatsapp,youtube,chrome,camera,gallery,contacts,phone,messages", chat: 200, live: 30 },
-  Full:  { features: FEATURES, apps: "*", chat: 300, live: 120 },      // daily limits (owner has none)
+  Basic: { features: ["chat"], apps: "", chat: 30, live: 0, img: 5 },
+  Pro:   { features: ["chat", "live", "tools", "pdf"], apps: "whatsapp,youtube,chrome,camera,gallery,contacts,phone,messages", chat: 200, live: 30, img: 5 },
+  Full:  { features: FEATURES, apps: "*", chat: 300, live: 120, img: 10 },      // daily limits (owner has none)
 };
 
 async function getUser(env, id) {
@@ -94,6 +94,7 @@ async function permFor(env, id, info) {
   return {
     plan: u.plan, features, apps: u.apps != null ? u.apps : p.apps,
     chat_limit: u.chat != null ? u.chat : p.chat, live_limit: u.live != null ? u.live : p.live,
+    image_limit: u.img != null ? u.img : p.img,
     blocked: !!u.blocked, note: u.note || "",
   };
 }
