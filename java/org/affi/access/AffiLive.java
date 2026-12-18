@@ -217,9 +217,9 @@ public class AffiLive {
                 // he speaks slowly: catch soft starts, don't cut him in a short pause (~0.8 s)
                 JSONObject aad = new JSONObject()
                         .put("startOfSpeechSensitivity", sensitivity >= 1 ? "START_SENSITIVITY_HIGH" : "START_SENSITIVITY_LOW")
-                        .put("endOfSpeechSensitivity", "END_SENSITIVITY_LOW")
+                        .put("endOfSpeechSensitivity", "END_SENSITIVITY_HIGH")
                         .put("prefixPaddingMs", 200)
-                        .put("silenceDurationMs", Math.max(700, Math.min(1000, silenceMs)));
+                        .put("silenceDurationMs", Math.max(350, Math.min(800, (int) (silenceMs * 0.6))));  // answer right after he stops
                 setup.put("realtimeInputConfig", new JSONObject()
                         .put("automaticActivityDetection", aad)
                         .put("activityHandling", "START_OF_ACTIVITY_INTERRUPTS"));
@@ -365,7 +365,7 @@ public class AffiLive {
                         if (noiseFloor < 60) noiseFloor = 60;
                         long now = System.currentTimeMillis();
                         if (level > noiseFloor * 1.6 + 120) lastVoice = now;
-                        if (gate && now - lastVoice > 1500) java.util.Arrays.fill(buf, 0, n, (byte) 0);
+                        if (gate && now - lastVoice > 600) java.util.Arrays.fill(buf, 0, n, (byte) 0);
                         try {
                             String b64 = Base64.encodeToString(buf, 0, n, Base64.NO_WRAP);
                             JSONObject msg = new JSONObject().put("realtimeInput", new JSONObject()
