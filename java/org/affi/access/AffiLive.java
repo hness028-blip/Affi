@@ -43,9 +43,9 @@ public class AffiLive {
     private static volatile boolean running = false;
     private static volatile int session = 0;
     private static volatile int level = 0;
-    private static double noiseFloor = 300;
+    private static double noiseFloor = 100;
     private static long lastVoice = 0;
-    public static volatile boolean gate = true;
+    public static volatile boolean gate = false;   // off: it silenced his soft voice; Gemini + echo canceller handle noise
     public static void setGate(boolean on) { gate = on; }
     private static volatile long lastTalk = 0;
     private static AudioRecord rec;
