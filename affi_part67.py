@@ -88,9 +88,12 @@ class AppPart67:
                 if getattr(self, "_p67_mic", "") != name:
                     self._p67_mic = name
                     self.mic_state_lbl.text = "Live - %s - sun rahi hoon" % name
+                    self._p67_top_mic(m)
                 t = self.heard_lbl.text or ""
-                if t.startswith("Suna (Live)"):
-                    self.heard_lbl.text = "Suna (%s)" % name + t[len("Suna (Live)"):]
+                if t.startswith("Suna (Live): "):
+                    self.heard_lbl.text = t[len("Suna (Live): "):]
+                elif t.startswith("Suna (Live):"):
+                    self.heard_lbl.text = t[len("Suna (Live):"):].lstrip()
         except Exception:
             pass
         return r
@@ -137,8 +140,111 @@ class AppPart67:
         except Exception as e:
             write_crash("p67 open: %s" % e)
 
+    # ---------- Gemini Live models: newest first; if one fails, the next one is tried ----------
+    def _p67_list(self, key):
+        import json as _json
+        import re as _re
+        import urllib.request as _u
+        try:
+            from affi_part31 import _ctx
+            ctx = _ctx()
+        except Exception:
+            ctx = None
+        url = "https://generativelanguage.googleapis.com/v1beta/models?pageSize=300&key=" + key
+        with _u.urlopen(url, timeout=15, context=ctx) as r:
+            data = _json.loads(r.read().decode("utf-8"))
+        names = [m["name"] for m in data.get("models", [])
+                 if "bidiGenerateContent" in (m.get("supportedGenerationMethods") or [])]
+
+        def ver(n):
+            m = _re.search(r"(\d+(?:\.\d+)?)", n.split("/")[-1])
+            return float(m.group(1)) if m else 0.0
+
+        def rank(n):
+            l = n.lower()
+            return (("native-audio" in l) * 4 + ("live" in l) * 2 + ("flash" in l)
+                    - ("exp" in l), ver(l), l)
+        return sorted(names, key=rank, reverse=True)
+
+    def _p31_model(self, key):
+        import time as _t
+        try:
+            if self.settings.get("live_model_fixed"):
+                return self.settings["live_model_fixed"]
+            lst = self.settings.get("live_models")
+            if not lst or _t.time() - self.settings.get("live_models_at", 0) > 86400:
+                lst = self._p67_list(key)[:6]            # up to 6 Live versions
+                self.settings["live_models"] = lst
+                self.settings["live_models_at"] = _t.time()
+                self.settings["live_model_i"] = 0
+                self.save_settings()
+            if lst:
+                m = lst[int(self.settings.get("live_model_i", 0)) % len(lst)]
+                self.settings["live_model"] = m
+                return m
+        except Exception as e:
+            write_crash("p67 models: %s" % e)
+        return super()._p31_model(key)
+
+    def _p31_fail(self, err):
+        try:
+            lst = self.settings.get("live_models") or []
+            self._p67_tries = getattr(self, "_p67_tries", 0) + 1
+            if lst and self._p67_tries < len(lst) and not self.settings.get("live_model_fixed"):
+                self.settings["live_model_i"] = (int(self.settings.get("live_model_i", 0)) + 1) % len(lst)
+                self.save_settings()
+                self._p31_errs = 0                       # try the next model, not the old way
+        except Exception:
+            pass
+        return super()._p31_fail(err)
+
+    def _p67_next_model(self):
+        lst = self.settings.get("live_models") or []
+        if not lst:
+            self.say("Abhi model list nahi mili - mic band kar ke on karein.")
+            return
+        self.settings.pop("live_model_fixed", None)
+        i = (int(self.settings.get("live_model_i", 0)) + 1) % len(lst)
+        self.settings["live_model_i"] = i
+        self.save_settings()
+        self._p31_stop()
+        self._p31_failed = False
+        try:
+            self.heard_lbl.text = "Model: %s (%d/%d)" % (lst[i].split("/")[-1], i + 1, len(lst))
+        except Exception:
+            pass
+        from kivy.clock import Clock as _C
+        _C.schedule_once(lambda dt: self.restart_listening(), 0.5)
+
+    # small mic sign up in the title (under "ShutUp"), instead of in the text line
+    def _p67_top_mic(self, m):
+        try:
+            from kivy.uix.label import Label
+            lb = getattr(self, "_p67_title", None)
+            if lb is None:
+                for w in self.root.walk():
+                    if isinstance(w, Label) and ">_ AI ASSISTANT" in (w.text or ""):
+                        lb = w
+                        break
+                self._p67_title = lb
+                self._p67_title0 = lb.text if lb is not None else ""
+            if lb is None:
+                return
+            tag = {"earbuds": "  [BT EARBUDS]", "handsfree": "  [HANDSFREE]"}.get(m, "")
+            lb.text = self._p67_title0.replace(">_ AI ASSISTANT", ">_ AI ASSISTANT" + tag)
+        except Exception:
+            pass
+
     def run_command(self, text, original=None):
         t = " ".join((original or text or "").lower().strip(" .!?").split())
+        if t in ("model badlo", "model change", "next model", "dusra model", "doosra model"):
+            self._p67_next_model()
+            return None
+        if t in ("model kaunsa hai", "kaunsa model", "which model", "model batao"):
+            lst = self.settings.get("live_models") or []
+            cur = str(self.settings.get("live_model", "?")).split("/")[-1]
+            self.heard_lbl.text = "Model: %s\nList: %s" % (cur, ", ".join(x.split("/")[-1] for x in lst))
+            return None
         if t in ("chup band", "khud bolo", "chatty on"):
             self.settings["chatty"] = True
             self.save_settings()
@@ -229,3 +335,4 @@ def _poll_roman(self):
 
 
 AppPart67._p31_poll = _poll_roman
+
