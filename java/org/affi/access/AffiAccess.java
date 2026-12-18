@@ -149,7 +149,59 @@ public class AffiAccess extends AccessibilityService {
     }
 
     @Override
-    public void onAccessibilityEvent(AccessibilityEvent event) { }
+    public void onAccessibilityEvent(AccessibilityEvent event) {
+        try {
+            if (event == null || event.getEventType() != AccessibilityEvent.TYPE_NOTIFICATION_STATE_CHANGED) return;
+            CharSequence pkgCs = event.getPackageName();
+            String pkg = pkgCs == null ? "" : pkgCs.toString();
+            if (pkg.equals(getPackageName()) || pkg.equals("android") || pkg.equals("com.android.systemui")) return;
+            String title = "", text = "";
+            android.os.Parcelable p = event.getParcelableData();
+            if (p instanceof android.app.Notification) {
+                android.app.Notification n = (android.app.Notification) p;
+                if ((n.flags & android.app.Notification.FLAG_ONGOING_EVENT) != 0) return;
+                Bundle ex = n.extras;
+                if (ex != null) {
+                    CharSequence t = ex.getCharSequence("android.title");
+                    CharSequence b = ex.getCharSequence("android.bigText");
+                    if (b == null) b = ex.getCharSequence("android.text");
+                    title = t == null ? "" : t.toString();
+                    text = b == null ? "" : b.toString();
+                }
+            }
+            if (text.length() == 0) {
+                StringBuilder sb = new StringBuilder();
+                for (CharSequence c : event.getText()) { if (c != null) sb.append(c).append(' '); }
+                text = sb.toString().trim();
+            }
+            if (title.length() == 0 && text.length() == 0) return;
+            org.json.JSONObject o = new org.json.JSONObject();
+            o.put("pkg", pkg);
+            o.put("title", title);
+            o.put("text", text.length() > 400 ? text.substring(0, 400) : text);
+            o.put("at", System.currentTimeMillis());
+            synchronized (NOTES) {
+                NOTES.add(o.toString());
+                while (NOTES.size() > 80) NOTES.remove(0);
+            }
+        } catch (Throwable ignored) { }
+    }
+
+    private static final List<String> NOTES = new ArrayList<>();
+
+    /** Notifications seen since `sinceMs`, as a JSON array string (newest last). */
+    public static String notesSince(long sinceMs) {
+        org.json.JSONArray a = new org.json.JSONArray();
+        synchronized (NOTES) {
+            for (String s : NOTES) {
+                try {
+                    org.json.JSONObject o = new org.json.JSONObject(s);
+                    if (o.optLong("at", 0) > sinceMs) a.put(o);
+                } catch (Throwable ignored) { }
+            }
+        }
+        return a.toString();
+    }
 
     @Override
     public void onInterrupt() { }
