@@ -75,7 +75,7 @@ const FEATURE_NAMES = { chat: "Chat", live: "Live voice call", tools: "Tools", p
 const PLANS = {
   Basic: { features: ["chat"], apps: "", chat: 30, live: 0 },
   Pro:   { features: ["chat", "live", "tools", "pdf"], apps: "whatsapp,youtube,chrome,camera,gallery,contacts,phone,messages", chat: 200, live: 30 },
-  Full:  { features: FEATURES, apps: "*", chat: 0, live: 0 },          // 0 = no limit
+  Full:  { features: FEATURES, apps: "*", chat: 300, live: 120 },      // daily limits (owner has none)
 };
 
 async function getUser(env, id) {
@@ -113,7 +113,7 @@ let P=""; try{P=localStorage.getItem("su_p")||""}catch(e){} document.getElementB
 async function api(b){P=document.getElementById("p").value;const r=await fetch("/panel/api",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify(Object.assign({pass:P},b))});if(r.status==403){alert("Ghalat password");throw 0}try{localStorage.setItem("su_p",P)}catch(e){}return r.json()}
 function esc(s){return String(s==null?"":s).replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]))}
 async function load(){const d=await api({action:"list"});
- document.getElementById("cfg").innerHTML='<div class="u"><b>Naye users ka plan:</b> <select id="dp">'+PL.map(x=>'<option'+(x==d.cfg.defaultPlan?' selected':'')+'>'+x+'</option>').join("")+'</select> <button onclick="saveCfg()">Save</button><div class="m">Basic = sirf chat. Pro = chat, Live, tools, PDF, kuch apps. Full = sab kuch.</div></div>';
+ document.getElementById("cfg").innerHTML='<div class="u"><b>Naye users ka plan:</b> <select id="dp">'+PL.map(x=>'<option'+(x==d.cfg.defaultPlan?' selected':'')+'>'+x+'</option>').join("")+'</select> <button onclick="saveCfg()">Save</button><div class="m">Basic = sirf chat. Pro = chat, Live, tools, PDF, kuch apps. Full = sab kuch. Roz ki had: Basic 30 sawal, Pro 200 sawal + 30 min Live, Full 300 sawal + 120 min Live (har user ke liye alag bhi badal sakte hain).</div></div>';
  document.getElementById("list").innerHTML=d.users.length?"":"Abhi koi user nahi.";
  for(const u of d.users){const pf=u.features||null;const el=document.createElement("div");el.className="u";
   el.innerHTML='<div style="color:#ffd54a;font-weight:bold">'+(u.note?'Note: '+esc(u.note):'')+'</div><b>'+esc(u.name||"?")+'</b> <span class="m">'+esc(u.phone||"")+' | v'+esc(u.version||"")+' | '+esc((u.last||"").slice(0,16).replace("T"," "))+'</span><div class="m">ID: '+esc(u.id)+'</div>'+
