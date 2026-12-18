@@ -495,7 +495,10 @@ public class AffiLive {
                         }
                         int raw = (int) Math.sqrt(sum / Math.max(1, n / 2));
                         // digital boost: quiet / far voice is raised up to 4x, loud stays as is
-                        float want = raw < 120 ? 1f : Math.max(1f, Math.min(4f, 2500f / raw));
+                        // earbuds / hands-free mic is next to the mouth: no boost (boost made it sound broken);
+                        // phone mic: gentle boost up to 2x for a far voice
+                        float maxG = (btOn || headset) ? 1f : 2f;
+                        float want = raw < 120 ? 1f : Math.max(1f, Math.min(maxG, 2500f / raw));
                         gain = want < gain ? want : gain * 0.95f + want * 0.05f;
                         if (gain > 1.05f) {
                             for (int i = 0; i + 1 < n; i += 2) {
