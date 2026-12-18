@@ -230,9 +230,9 @@ public class AffiLive {
                 // he speaks slowly: catch soft starts, don't cut him in a short pause (~0.8 s)
                 JSONObject aad = new JSONObject()
                         .put("startOfSpeechSensitivity", sensitivity >= 1 ? "START_SENSITIVITY_HIGH" : "START_SENSITIVITY_LOW")
-                        .put("endOfSpeechSensitivity", "END_SENSITIVITY_HIGH")
-                        .put("prefixPaddingMs", 100)
-                        .put("silenceDurationMs", 300);  // answer right after he stops
+                        .put("endOfSpeechSensitivity", sensitivity >= 2 ? "END_SENSITIVITY_HIGH" : "END_SENSITIVITY_LOW")
+                        .put("prefixPaddingMs", 120)
+                        .put("silenceDurationMs", silenceMs);  // same as when it heard him well (12-17)
                 setup.put("realtimeInputConfig", new JSONObject()
                         .put("automaticActivityDetection", aad)
                         .put("activityHandling", "START_OF_ACTIVITY_INTERRUPTS"));
@@ -433,8 +433,7 @@ public class AffiLive {
 
     private static void startAudio() {
         try {
-            freeMic();
-            callAudioOn();
+            freeMic();          // normal audio mode, like the version that heard him well (12-17)
             int outBuf = AudioTrack.getMinBufferSize(24000, AudioFormat.CHANNEL_OUT_MONO,
                     AudioFormat.ENCODING_PCM_16BIT);
             out = new AudioTrack(new AudioAttributes.Builder()
@@ -511,8 +510,7 @@ public class AffiLive {
                         if (gate && now - lastVoice > 600) java.util.Arrays.fill(buf, 0, n, (byte) 0);
                         // echo guard: while her voice plays, don't send it back to her
                         // (she would hear herself and never answer him); loud talk still interrupts
-                        boolean playing = !playQ.isEmpty() || now - lastPlay < 350;
-                        if (playing && level < Math.max(2500, noiseFloor * 4)) java.util.Arrays.fill(buf, 0, n, (byte) 0);
+                        // (echo guard removed: it silenced his voice while she was talking)
                         try {
                             String b64 = Base64.encodeToString(buf, 0, n, Base64.NO_WRAP);
                             JSONObject msg = new JSONObject().put("realtimeInput", new JSONObject()
