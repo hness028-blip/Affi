@@ -42,8 +42,18 @@ public class AffiLive {
     private static volatile int level = 0;
     private static double noiseFloor = 300;
     private static long lastVoice = 0;
-    public static volatile boolean gate = true;
-    public static void setGate(boolean on) { gate = on; }
+    public static volatile boolean gate = false;          // noise gate OFF for good
+    public static void setGate(boolean on) { gate = false; }
+    public static void keepAwake() { lastTalk = System.currentTimeMillis(); }
+    // she talks first when the call starts, and fills silences herself
+    private static volatile boolean greetPending = false;
+    private static volatile long lastHim = 0, lastHer = 0, lastNudge = 0;
+    private static volatile int nudges = 0;
+    public static volatile boolean chatty = true;
+    public static void setChatty(boolean on) { chatty = on; }
+    public static volatile String micName = "phone";
+    public static String micName() { return micName; }
+    private static volatile float gain = 1f;
     private static volatile long lastTalk = 0;
     private static AudioRecord rec;
     private static AudioTrack out;
@@ -121,6 +131,9 @@ public class AffiLive {
         error = "";
         running = true;
         lastTalk = System.currentTimeMillis();
+        greetPending = true;
+        nudges = 0;
+        lastHim = lastHer = System.currentTimeMillis();
         connect();
     }
 
@@ -171,7 +184,7 @@ public class AffiLive {
             advanced = false;
             resumeHandle = null;
         }
-        if (fatal || retries >= 8) {
+        if (fatal || retries >= 1000) {          // keeps coming back, 24 hours
             error = why;
             st = "error";
             cleanupAudio();
@@ -216,10 +229,10 @@ public class AffiLive {
             if (advanced) {
                 // he speaks slowly: catch soft starts, don't cut him in a short pause (~0.8 s)
                 JSONObject aad = new JSONObject()
-                        .put("startOfSpeechSensitivity", sensitivity >= 1 ? "START_SENSITIVITY_HIGH" : "START_SENSITIVITY_LOW")
+                        .put("startOfSpeechSensitivity", "START_SENSITIVITY_HIGH")
                         .put("endOfSpeechSensitivity", "END_SENSITIVITY_HIGH")
                         .put("prefixPaddingMs", 200)
-                        .put("silenceDurationMs", Math.max(350, Math.min(800, (int) (silenceMs * 0.6))));  // answer right after he stops
+                        .put("silenceDurationMs", Math.max(300, Math.min(600, (int) (silenceMs * 0.5))));  // answer right after he stops
                 setup.put("realtimeInputConfig", new JSONObject()
                         .put("automaticActivityDetection", aad)
                         .put("activityHandling", "START_OF_ACTIVITY_INTERRUPTS"));
@@ -247,6 +260,15 @@ public class AffiLive {
                 st = "live";
                 retries = 0;
                 if (rec == null || out == null) startAudio();   // a reconnect keeps the same audio
+                if (greetPending) {
+                    greetPending = false;
+                    bg.postDelayed(new Runnable() { public void run() {
+                        sendNudge("(System: the call just started. Greet him yourself in ONE short "
+                            + "warm line in Roman Urdu, e.g. 'Haan ji, kya haal hai? Main sun rahi hoon.' "
+                            + "Then stop and listen.)");
+                    } }, 400);
+                }
+                startNudger();
                 return;
             }
             JSONObject ru = m.optJSONObject("sessionResumptionUpdate");
@@ -271,7 +293,7 @@ public class AffiLive {
                 if (out != null) { try { out.pause(); out.flush(); out.play(); } catch (Exception ignored) { } }
             }
             JSONObject it = sc.optJSONObject("inputTranscription");
-            if (it != null) synchronized (AffiLive.class) { heard.append(clean(it.optString("text"))); }
+            if (it != null) { String ht = clean(it.optString("text")); if (ht.trim().length() > 0) { lastHim = System.currentTimeMillis(); nudges = 0; } synchronized (AffiLive.class) { heard.append(ht); } }
             JSONObject ot = sc.optJSONObject("outputTranscription");
             if (ot != null) synchronized (AffiLive.class) { said.append(clean(ot.optString("text"))); }
             JSONObject turn = sc.optJSONObject("modelTurn");
@@ -283,6 +305,7 @@ public class AffiLive {
                         // never write on the network thread: the player thread plays it
                         playQ.offer(Base64.decode(d.optString("data"), Base64.DEFAULT));
                         lastTalk = System.currentTimeMillis();
+                        lastHer = lastTalk;
                     }
                 }
             }
@@ -312,12 +335,109 @@ public class AffiLive {
         } catch (Exception ignored) { }
     }
 
+    private static volatile boolean btOn = false;
+    private static volatile boolean headset = false;
+
+    /** If Bluetooth earbuds/headset are connected, route the call (mic + voice) to them. */
+    private static android.media.AudioDeviceInfo useEarbuds() {
+        btOn = false;
+        headset = false;
+        micName = "phone";
+        try {
+            android.content.Context c = AffiDo.app;
+            if (c == null) return null;
+            android.media.AudioManager am = (android.media.AudioManager) c.getSystemService(android.content.Context.AUDIO_SERVICE);
+            // wired hands-free / USB headset: use its mic directly
+            for (android.media.AudioDeviceInfo i : am.getDevices(android.media.AudioManager.GET_DEVICES_INPUTS)) {
+                int t = i.getType();
+                if (t == android.media.AudioDeviceInfo.TYPE_WIRED_HEADSET || t == 22 /* TYPE_USB_HEADSET */) {
+                    micName = "handsfree";
+                    headset = true;
+                    return i;
+                }
+            }
+            if (android.os.Build.VERSION.SDK_INT >= 31) {
+                for (android.media.AudioDeviceInfo d : am.getAvailableCommunicationDevices()) {
+                    if (d.getType() == android.media.AudioDeviceInfo.TYPE_BLUETOOTH_SCO
+                            || d.getType() == 26 /* TYPE_BLE_HEADSET */) {
+                        if (am.setCommunicationDevice(d)) {
+                            btOn = true;
+                            micName = "earbuds";
+                            for (android.media.AudioDeviceInfo i : am.getDevices(android.media.AudioManager.GET_DEVICES_INPUTS))
+                                if (i.getType() == d.getType()) return i;
+                            return null;
+                        }
+                    }
+                }
+            } else {
+                for (android.media.AudioDeviceInfo i : am.getDevices(android.media.AudioManager.GET_DEVICES_INPUTS)) {
+                    if (i.getType() == android.media.AudioDeviceInfo.TYPE_BLUETOOTH_SCO) {
+                        am.setMode(android.media.AudioManager.MODE_IN_COMMUNICATION);
+                        am.startBluetoothSco();
+                        am.setBluetoothScoOn(true);
+                        btOn = true;
+                        micName = "earbuds";
+                        return i;
+                    }
+                }
+            }
+        } catch (Throwable ignored) { }
+        return null;
+    }
+
+    private static void releaseEarbuds() {
+        if (!btOn) return;
+        btOn = false;
+        try {
+            android.media.AudioManager am = (android.media.AudioManager) AffiDo.app.getSystemService(android.content.Context.AUDIO_SERVICE);
+            if (android.os.Build.VERSION.SDK_INT >= 31) am.clearCommunicationDevice();
+            else { am.setBluetoothScoOn(false); am.stopBluetoothSco(); am.setMode(android.media.AudioManager.MODE_NORMAL); }
+        } catch (Throwable ignored) { }
+    }
+
+    /** Text that makes her speak by herself (sent as live input, not as a chat turn). */
+    private static void sendNudge(String text) {
+        try {
+            WebSocket w = ws;
+            if (w == null || !"live".equals(st)) return;
+            JSONObject msg = new JSONObject().put("realtimeInput", new JSONObject().put("text", text));
+            w.send(msg.toString());
+            lastNudge = System.currentTimeMillis();
+            lastTalk = lastNudge;
+        } catch (Exception ignored) { }
+    }
+
+    private static Thread nudger;
+
+    /** If both are quiet for a while she starts talking again herself (max 2 times in a row). */
+    private static synchronized void startNudger() {
+        if (nudger != null && nudger.isAlive()) return;
+        nudger = new Thread(new Runnable() {
+            public void run() {
+                while (running) {
+                    try { Thread.sleep(1000); } catch (Exception e) { return; }
+                    long now = System.currentTimeMillis();
+                    lastTalk = now;                                   // call mode: never sleeps
+                    if (!chatty || !"live".equals(st) || !playQ.isEmpty()) continue;
+                    if (now - lastHim < 14000 || now - lastHer < 14000 || now - lastNudge < 25000) continue;
+                    if (nudges >= 2) continue;
+                    nudges++;
+                    sendNudge("(System: he has been quiet. Say ONE short natural line yourself in his "
+                        + "language - a friendly question, a fun fact or a new light topic, matching the "
+                        + "mood of the talk so far. Then stop and listen.)");
+                }
+            }
+        });
+        nudger.setDaemon(true);
+        nudger.start();
+    }
+
     private static void startAudio() {
         try {
             int outBuf = AudioTrack.getMinBufferSize(24000, AudioFormat.CHANNEL_OUT_MONO,
                     AudioFormat.ENCODING_PCM_16BIT);
             out = new AudioTrack(new AudioAttributes.Builder()
-                    .setUsage(AudioAttributes.USAGE_ASSISTANT)
+                    .setUsage(btOn ? AudioAttributes.USAGE_VOICE_COMMUNICATION : AudioAttributes.USAGE_ASSISTANT)
                     .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH).build(),
                     new AudioFormat.Builder().setSampleRate(24000)
                             .setEncoding(AudioFormat.ENCODING_PCM_16BIT)
@@ -339,11 +459,16 @@ public class AffiLive {
             playThread.start();
             int inBuf = Math.max(AudioRecord.getMinBufferSize(16000, AudioFormat.CHANNEL_IN_MONO,
                     AudioFormat.ENCODING_PCM_16BIT), 6400);
-            rec = new AudioRecord(MediaRecorder.AudioSource.VOICE_COMMUNICATION, 16000,
+            android.media.AudioDeviceInfo bt = useEarbuds();
+            rec = new AudioRecord(headset ? MediaRecorder.AudioSource.MIC : MediaRecorder.AudioSource.VOICE_COMMUNICATION, 16000,
                     AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT, inBuf);
-            try { if (AcousticEchoCanceler.isAvailable()) AcousticEchoCanceler.create(rec.getAudioSessionId()).setEnabled(true); } catch (Exception ignored) { }
-            try { if (NoiseSuppressor.isAvailable()) NoiseSuppressor.create(rec.getAudioSessionId()).setEnabled(true); } catch (Exception ignored) { }
-            try { if (AutomaticGainControl.isAvailable()) AutomaticGainControl.create(rec.getAudioSessionId()).setEnabled(true); } catch (Exception ignored) { }
+            if (bt != null) { try { rec.setPreferredDevice(bt); } catch (Exception ignored) { } }
+            // only the echo canceller stays (so she doesn't hear herself); noise
+            // suppression / auto-gain / noise gate are OFF - soft and far voices pass
+            boolean onHead = btOn || headset;
+            try { if (AcousticEchoCanceler.isAvailable()) { AcousticEchoCanceler ec = AcousticEchoCanceler.create(rec.getAudioSessionId()); if (ec != null) ec.setEnabled(!onHead); } } catch (Exception ignored) { }
+            try { if (NoiseSuppressor.isAvailable()) { NoiseSuppressor ns = NoiseSuppressor.create(rec.getAudioSessionId()); if (ns != null) ns.setEnabled(false); } } catch (Exception ignored) { }
+            try { if (AutomaticGainControl.isAvailable()) { AutomaticGainControl ag = AutomaticGainControl.create(rec.getAudioSessionId()); if (ag != null) ag.setEnabled(false); } } catch (Exception ignored) { }
             rec.startRecording();
             micThread = new Thread(new Runnable() {
                 public void run() {
@@ -356,7 +481,20 @@ public class AffiLive {
                             short v = (short) ((buf[i] & 0xff) | (buf[i + 1] << 8));
                             sum += (long) v * v;
                         }
-                        level = (int) Math.sqrt(sum / Math.max(1, n / 2));
+                        int raw = (int) Math.sqrt(sum / Math.max(1, n / 2));
+                        // digital boost: quiet / far voice is raised up to 4x, loud stays as is
+                        float want = raw < 120 ? 1f : Math.max(1f, Math.min(4f, 2500f / raw));
+                        gain = want < gain ? want : gain * 0.95f + want * 0.05f;
+                        if (gain > 1.05f) {
+                            for (int i = 0; i + 1 < n; i += 2) {
+                                int v = (short) ((buf[i] & 0xff) | (buf[i + 1] << 8));
+                                v = (int) (v * gain);
+                                if (v > 32767) v = 32767; else if (v < -32768) v = -32768;
+                                buf[i] = (byte) v; buf[i + 1] = (byte) (v >> 8);
+                            }
+                        }
+                        level = (int) (raw * gain);
+                        if (raw > 1200) lastHim = System.currentTimeMillis();
                         if (level > 900) lastTalk = System.currentTimeMillis();
                         // noise gate: learn the room's background level, send steady
                         // background noise as silence so Gemini only hears his voice
@@ -365,7 +503,7 @@ public class AffiLive {
                         if (noiseFloor < 60) noiseFloor = 60;
                         long now = System.currentTimeMillis();
                         if (level > noiseFloor * 1.6 + 120) lastVoice = now;
-                        if (gate && now - lastVoice > 600) java.util.Arrays.fill(buf, 0, n, (byte) 0);
+                        // (noise gate removed: every sound goes to Gemini)
                         try {
                             String b64 = Base64.encodeToString(buf, 0, n, Base64.NO_WRAP);
                             JSONObject msg = new JSONObject().put("realtimeInput", new JSONObject()
@@ -392,6 +530,7 @@ public class AffiLive {
         rec = null;
         try { if (out != null) { out.stop(); out.release(); } } catch (Exception ignored) { }
         out = null;
+        releaseEarbuds();
     }
 
     public static synchronized void stop() {
