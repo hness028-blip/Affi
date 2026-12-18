@@ -25,7 +25,7 @@ try:
             if R <= 0:
                 return
             t = self.t
-            s = R * 0.50
+            s = R * 0.60
             col = CYAN
             with self.canvas:
                 # matrix streaks falling inside the circle
@@ -40,28 +40,33 @@ try:
                     y1 = top - ph * 2 * half
                     y0 = max(cy - half, y1 - half * 0.45)
                     if y1 > y0:
-                        Color(*col, 0.16)
-                        Line(points=[x, y0, x, y1], width=dp(1.6), dash_length=dp(2), dash_offset=dp(2))
+                        Color(*col, 0.42)
+                        Line(points=[x, y0, x, y1], width=dp(1.8), dash_length=dp(2), dash_offset=dp(2))
                 # shoulders
-                Color(*col, 0.10)
+                Color(*col, 0.30)
                 Triangle(points=[cx - 1.05 * s, cy - 0.62 * R * 0.62, cx + 1.05 * s, cy - 0.62 * R * 0.62,
                                  cx, cy - 0.12 * s])
                 # hood
-                Color(*col, 0.13)
-                Ellipse(pos=(cx - 0.62 * s, cy - 0.30 * s), size=(1.24 * s, 1.50 * s))
-                Color(*col, 0.45)
-                Line(ellipse=(cx - 0.62 * s, cy - 0.30 * s, 1.24 * s, 1.50 * s), width=dp(1.1))
-                # dark face opening
-                Color(0, 0, 0, 0.55)
-                Ellipse(pos=(cx - 0.38 * s, cy - 0.05 * s), size=(0.76 * s, 0.95 * s))
                 Color(*col, 0.30)
+                Ellipse(pos=(cx - 0.62 * s, cy - 0.30 * s), size=(1.24 * s, 1.50 * s))
+                for g, al in ((4.0, 0.10), (2.6, 0.18), (1.3, 0.85)):          # neon glow outline
+                    Color(*col, al)
+                    Line(ellipse=(cx - 0.62 * s, cy - 0.30 * s, 1.24 * s, 1.50 * s), width=dp(g))
+                Color(*col, 0.55)
+                Line(points=[cx - 1.05 * s, cy - 0.62 * R * 0.62, cx - 0.55 * s, cy - 0.02 * s,
+                             cx, cy - 0.12 * s, cx + 0.55 * s, cy - 0.02 * s, cx + 1.05 * s, cy - 0.62 * R * 0.62],
+                     width=dp(1.4))
+                # dark face opening
+                Color(0, 0, 0, 0.78)
+                Ellipse(pos=(cx - 0.38 * s, cy - 0.05 * s), size=(0.76 * s, 0.95 * s))
+                Color(*col, 0.80)
                 Line(ellipse=(cx - 0.38 * s, cy - 0.05 * s, 0.76 * s, 0.95 * s), width=dp(1))
                 # glowing eyes
                 glow = 0.55 + 0.40 * math.sin(t * 3.0)
                 for ex in (-0.17, 0.05):
-                    Color(*col, 0.25 * glow)
-                    Ellipse(pos=(cx + ex * s - 0.04 * s, cy + 0.36 * s - 0.04 * s), size=(0.20 * s, 0.11 * s))
-                    Color(1, 1, 1, 0.75 * glow)
+                    Color(*col, 0.55 * glow)
+                    Ellipse(pos=(cx + ex * s - 0.07 * s, cy + 0.36 * s - 0.07 * s), size=(0.26 * s, 0.17 * s))
+                    Color(1, 1, 1, 0.95 * glow)
                     Ellipse(pos=(cx + ex * s, cy + 0.36 * s), size=(0.12 * s, 0.035 * s))
         except Exception:
             pass
