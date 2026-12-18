@@ -15,6 +15,9 @@ import urllib.request
 from affi_base import *  # noqa
 from affi_widgets import *  # noqa
 from kivy.clock import Clock
+from kivy.uix.boxlayout import BoxLayout
+from kivy.uix.image import Image
+from kivy.uix.widget import Widget
 
 DP_RE = re.compile(r"\b(dp|display picture|profile pic|profile picture|profile photo|avatar|pfp)\b")
 DP_DO = re.compile(r"\b(banao|bana do|bana dena|bana de|bnao|create|generate|design|chahiye|chahie|make)\b")
@@ -71,10 +74,57 @@ class AppPart67:
             if len(data) < 2000:
                 raise Exception("tasveer nahi aayi")
             uri = self._save_bytes_picture(data, "AFFI_dp")
-            Clock.schedule_once(lambda dt: self._p67_share(uri), 0.3)
+            if getattr(self, "chat_open", False) and getattr(self, "_p67_last", None):
+                Clock.schedule_once(lambda dt: self._p67_chat_image("DP ban gayi - neeche 'Chat mein bhejo' dabayein"), 0.3)
+            else:
+                Clock.schedule_once(lambda dt: self._p67_share(uri), 0.3)
         except Exception as e:
             msg = "DP nahi bani: " + str(e)[:60]
             Clock.schedule_once(lambda dt: self.say(msg), 0)
+
+    # ---- every picture ShutUp makes is also dropped into the ShutUp chat (when the chat is open) ----
+    def _save_bytes_picture(self, data, base):
+        uri = super()._save_bytes_picture(data, base)
+        try:
+            import os
+            path = os.path.join(self.user_data_dir, "last_pic_%d.jpg" % int(time.time()))
+            with open(path, "wb") as f:
+                f.write(data)
+            self._p67_last = (path, uri)
+        except Exception:
+            self._p67_last = None
+        return uri
+
+    def _view_image(self, uri):
+        if getattr(self, "chat_open", False) and getattr(self, "_p67_last", None):
+            Clock.schedule_once(lambda dt: self._p67_chat_image("Tasveer ban gayi"), 0.2)
+            return None
+        return super()._view_image(uri)
+
+    def _p67_chat_image(self, caption):
+        try:
+            path, uri = self._p67_last
+            if not getattr(self, "chat_box", None):
+                return
+            try:
+                self.add_bubble("assistant", caption)
+            except Exception:
+                pass
+            row = BoxLayout(size_hint_y=None, height=dp(300), spacing=dp(8))
+            col = BoxLayout(orientation="vertical", size_hint=(None, 1), width=dp(250), spacing=dp(6))
+            col.add_widget(Image(source=path, allow_stretch=True, keep_ratio=True))
+            b = PillButton("Chat mein bhejo", size_hint_y=None, height=dp(44))
+            b.bind(on_release=lambda *a: self._p67_share(uri))
+            col.add_widget(b)
+            row.add_widget(col)
+            row.add_widget(Widget())
+            self.chat_box.add_widget(row)
+            Clock.schedule_once(lambda dt: setattr(self.chat_sv, "scroll_y", 0), 0.2)
+        except Exception as e:
+            try:
+                self.say("Chat mein tasveer nahi lagi: %s" % str(e)[:60])
+            except Exception:
+                pass
 
     def _p67_share(self, uri):
         try:
