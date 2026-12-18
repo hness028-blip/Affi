@@ -129,6 +129,11 @@ class AppPart31:
             sysm += p28.recent_talk()
         except Exception:
             pass
+        sysm += (" YOUR MEMORY: the saved facts, EARLIER TALK and RECENT CONVERSATION above are your "
+                 "real memory of him from earlier chats and calls. When he asks what you remember, "
+                 "what he said before, or refers to something earlier, answer from them directly - "
+                 "never say you can't remember or have no memory. When he says 'yaad rakho/yaad "
+                 "rakhna ...' call affi_tool with command 'yaad rakho <the fact>'.")
         sysm += (" This is a live voice call: answer in 1-2 short spoken sentences, like a "
                  "friend. For any job on his phone (open/close an app, call, message, alarm, "
                  "timer, torch, volume, settings, search, YouTube, maps) call the phone_action "

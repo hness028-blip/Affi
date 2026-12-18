@@ -104,8 +104,15 @@ public class AffiLive {
             });
             return;
         }
-        if (pyHere) toolCalls.add(c.toString());
-        else sendToolResult(id, name, "AFFI background mein hai - ye tool AFFI screen kholne par chalega");
+        if (pyHere) { toolCalls.add(c.toString()); return; }
+        // memory must never be lost: "yaad rakho ..." is queued and saved as soon as
+        // ShutUp's screen comes back; she confirms it right away
+        String cmd = "";
+        try { cmd = c.optJSONObject("args").optString("command", "").toLowerCase(); } catch (Exception ignored) { }
+        if (cmd.contains("yaad") || cmd.contains("remember") || cmd.contains("bhool")) {
+            toolCalls.add(c.toString());
+            sendToolResult(id, name, "theek hai, yaad kar liya");
+        } else sendToolResult(id, name, "AFFI background mein hai - ye tool AFFI screen kholne par chalega");
     }
 
     // saved so a dropped call can come back by itself (same conversation)
