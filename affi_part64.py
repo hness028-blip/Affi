@@ -177,8 +177,7 @@ class AppPart64:
         was_on = bool(getattr(self, "listening_on", False))
         r = super().toggle_mic(*args)
         try:
-            if not was_on and getattr(self, "listening_on", False):
-                Clock.schedule_once(lambda dt: self._p64_greet(), 1.5)
+            pass   # the greeting is now sent from AffiLive.java the moment the call connects
         except Exception:
             pass
         return r

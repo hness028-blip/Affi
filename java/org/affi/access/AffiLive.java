@@ -35,6 +35,7 @@ import okhttp3.WebSocketListener;
 public class AffiLive {
     private static OkHttpClient http;
     private static WebSocket ws;
+    private static volatile boolean greeted = false;     // she speaks first once per call
     private static volatile String st = "off";        // off, connecting, live, error
     public static volatile String error = "";
     private static volatile boolean running = false;
@@ -247,6 +248,12 @@ public class AffiLive {
                 st = "live";
                 retries = 0;
                 if (rec == null || out == null) startAudio();   // a reconnect keeps the same audio
+                if (!greeted) {
+                    greeted = true;
+                    sendText("(The call was just switched on. Speak first, right now: say ONE short warm sentence "
+                            + "in Roman Urdu, like 'Haan ji, kya haal hai? Boliye, main sun rahi hoon.' "
+                            + "Then wait quietly for him.)");
+                }
                 return;
             }
             JSONObject ru = m.optJSONObject("sessionResumptionUpdate");
@@ -399,6 +406,7 @@ public class AffiLive {
         running = false;
         bg.removeCallbacksAndMessages(null);
         playQ.clear();
+        greeted = false;
         try { if (ws != null) ws.close(1000, "bye"); } catch (Exception ignored) { }
         ws = null;
         cleanupAudio();
