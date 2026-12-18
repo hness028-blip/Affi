@@ -211,7 +211,8 @@ public class AffiLive {
         for (String[] p : a) APP_NAMES.put(p[0], p[1]);
     }
     private static final String[] OPEN_W = {"open", "opan", "ओपन", "kholo", "khol", "खोलो", "खोल", "kholen",
-            "खोलें", "खोलिए", "chalu", "चालू", "کھولو", "کھول", "اوپن", "کھولیں"};
+            "खोलें", "खोलिए", "chalu", "चालू", "کھولو", "کھول", "اوپن", "کھولیں", "chalao", "chala", "chalaiye",
+            "चलाओ", "चला", "चलाइए", "چلاؤ", "چلاو", "چلا", "launch", "लॉन्च", "لانچ", "kholna", "खोलना", "کھولنا"};
     private static final String[] BACK_W = {"wapas jao", "वापस जाओ", "back karo", "बैक", "go back", "peeche"};
     private static final String[] HOME_W = {"home screen", "होम स्क्रीन", "home pe", "होम पे", "band karo app",
             "app band", "ऐप बंद", "बंद करो"};
@@ -317,6 +318,19 @@ public class AffiLive {
         return r != null && r.startsWith("opened") ? r.substring(7) : null;
     }
 
+    /** Sound keys one letter apart ("albb" ~ "alpb"). */
+    private static boolean near(String a, String b) {
+        if (Math.abs(a.length() - b.length()) > 1) return false;
+        int[][] d = new int[a.length() + 1][b.length() + 1];
+        for (int i = 0; i <= a.length(); i++) d[i][0] = i;
+        for (int j = 0; j <= b.length(); j++) d[0][j] = j;
+        for (int i = 1; i <= a.length(); i++)
+            for (int j = 1; j <= b.length(); j++)
+                d[i][j] = Math.min(Math.min(d[i - 1][j] + 1, d[i][j - 1] + 1),
+                        d[i - 1][j - 1] + (a.charAt(i - 1) == b.charAt(j - 1) ? 0 : 1));
+        return d[a.length()][b.length()] <= 1;
+    }
+
     /** Opens the app whose name sounds like what he said; returns its label or null. */
     private static String openBySound(String spoken) {
         try {
@@ -331,6 +345,7 @@ public class AffiLive {
             String known = learned(spoken);
             if (known != null) got = tryOpen(known);
             if (got == null) got = tryOpen(spoken);
+            if (got == null && !roman(spoken).equals(spoken)) got = tryOpen(roman(spoken));
             if (got == null) {
                 android.content.Context c = AffiDo.app;
                 if (c == null) return null;
@@ -346,6 +361,12 @@ public class AffiLive {
                     if (k.length() == 0) continue;
                     double sc = k.equals(want) ? 1.0 : (k.startsWith(want) && want.length() >= 3 ? 0.9
                             : (want.startsWith(k) && k.length() >= 3 ? 0.85 : 0));
+                    if (sc == 0 && want.length() >= 4 && near(k, want)) sc = 0.86;
+                    for (String part : label.split("[\\s.\\-:]+")) {        // "Alibaba.com", "Daraz Online Shopping"
+                        String pk = soundKey(part);
+                        if (pk.length() >= 3 && (pk.equals(want) || (want.length() >= 4 && near(pk, want))))
+                            sc = Math.max(sc, pk.equals(want) ? 0.95 : 0.87);
+                    }
                     if (sc > best) { best = sc; bestLabel = label; }
                 }
                 if (bestLabel != null && best >= 0.85) got = tryOpen(bestLabel);
@@ -390,8 +411,23 @@ public class AffiLive {
             int i = clean.lastIndexOf(" " + w + " ");
             if (i > oi) { oi = i; ow = w; }
         }
-        if (oi > 0) {
+        if (oi >= 0 && search && AffiDo.findSite(low) >= 0) oi = -1;   // "play store kholo aur X search": search there directly
+        if (oi >= 0) {
             String[] before = clean.substring(0, oi).trim().split(" ");
+            if (oi == 0 || clean.substring(0, oi).trim().length() == 0) {      // "open alibaba" / "kholo daraz"
+                String after = clean.substring(Math.min(clean.length(), oi + ow.length() + 2)).trim();
+                String[] aw = after.split(" ");
+                java.util.List<String> keep = new java.util.ArrayList<String>();
+                for (String w : aw) {
+                    if (w.length() == 0) continue;
+                    boolean isSearch = false;
+                    for (String sw : SEARCH_W) if (w.contains(sw)) isSearch = true;
+                    if (isSearch || w.equals("aur") || w.equals("और") || w.equals("اور") || w.equals("and")) break;
+                    keep.add(w);
+                    if (keep.size() >= 3) break;
+                }
+                before = keep.toArray(new String[0]);
+            }
             StringBuilder nm = new StringBuilder();
             for (int i = Math.max(0, before.length - 3); i < before.length; i++) {
                 String w = before[i];
@@ -408,8 +444,11 @@ public class AffiLive {
                     public void run() {
                         String got = openBySound(name);
                         if (got == null) {
-                            sendNudge("(System: ShutUp could not find an app called '" + name
-                                + "' on his phone. Tell him in one short line and ask him to say the name again.)");
+                            String nmR = roman(name).trim();
+                            String r = AffiDo.playStoreFor(nmR);
+                            sendNudge("(System: there is no app called '" + nmR + "' on his phone. ShutUp opened the Play Store"
+                                + " search for it (" + r + ") so he can install it. Tell him in one short line, and that if"
+                                + " he meant another name he can say it again.)");
                             return;
                         }
                         if (!thenSearch && !thenRead)
@@ -440,24 +479,39 @@ public class AffiLive {
                 ? "com.brave.browser"
                 : (low.contains("chrome") || low.contains("क्रोम")) ? "com.android.chrome" : "";
         if (search) {
+            int site = AffiDo.findSite(low);
+            String src = site >= 0 ? AffiDo.withoutSite(site, low) : low;
             StringBuilder q = new StringBuilder();
-            for (String w : low.replaceAll("[.,!?\u0964\u061f]", " ").split("\\s+")) {
+            for (String w : src.replaceAll("[.,!?\u0964\u061f]", " ").split("\\s+")) {
                 if (w.length() == 0 || STOP.contains(w)) continue;
                 q.append(w).append(' ');
             }
-            String qs = roman(q.toString().trim()).trim();
+            String qs = roman(q.toString().trim()).replaceAll("(?i)(^| )(per|app|in|ایپ)( |$)", " ").replaceAll("\\s+", " ").trim();
             if (qs.length() == 0) return;
+            wantSite = site;
             eyes(null, "phone_action", "search_read", qs);
         } else {
             eyes(null, "phone_action", "read_screen", "");
         }
     }
 
-    private static void eyes(final String id, final String name, final String act, final String q) {
+    private static volatile int wantSite = -1;
+
+    private static void eyes(final String id, final String name, final String act, final String q0) {
+        int s0 = wantSite;
+        wantSite = -1;
+        if (s0 < 0 && act.equals("search_read")) s0 = AffiDo.findSite(q0);
+        final int site = s0;
+        final String q = site >= 0 ? AffiDo.withoutSite(site, q0)
+                .replaceAll("(?i)(^| )(pe|par|per|mein|me|on|in|app)( |$)", " ").replaceAll("\\s+", " ").trim() : q0;
         new Thread(new Runnable() {
             public void run() {
                 try {
-                    if (act.equals("search_read") && q.length() > 0 && searchIn(q, wantPkg)) {
+                    String where = "";
+                    if (act.equals("search_read") && q.length() > 0 && site >= 0) {
+                        where = AffiDo.searchOn(site, q);
+                        Thread.sleep(3500);
+                    } else if (act.equals("search_read") && q.length() > 0 && searchIn(q, wantPkg)) {
                         Thread.sleep(3500);
                     } else if (act.equals("search_read") && q.length() > 0) {
                         final java.util.concurrent.CountDownLatch done = new java.util.concurrent.CountDownLatch(1);
@@ -488,7 +542,8 @@ public class AffiLive {
                             + "Text on the screen: " + (text.length() > 2500 ? text.substring(0, 2500) : text)
                             + " -- Now tell him out loud what is there / read it to him, in his language.";
                     if (id == null) sendNudge("(System: he asked you to " + (act.equals("search_read")
-                            ? "search '" + q + "' - the results page is open now. " : "read his screen. ")
+                            ? "search '" + q + "'" + (where.length() > 0 ? " (" + where + ")" : "")
+                              + " - the results page is open now. " : "read his screen. ")
                             + res + ")");
                     else sendToolResult(id, name, res);
                 } catch (Exception e) {

@@ -211,6 +211,12 @@ public class AffiDo {
     }
 
     private static String web(String q) {
+        int site = findSite(q);
+        if (site >= 0) {
+            String rest = withoutSite(site, q).replaceAll("(?i)\\b(pe|par|per|mein|me|on|in|search|karo|kar)\\b", " ")
+                    .replaceAll("\\s+", " ").trim();
+            if (rest.length() > 0) return searchOn(site, rest);
+        }
         if (url("https://www.google.com/search?q=" + Uri.encode(q)).equals("opened"))
             return "Google par search kiya: " + q;
         Intent it = new Intent(Intent.ACTION_WEB_SEARCH);
@@ -225,6 +231,121 @@ public class AffiDo {
 
     private static String url(String u) {
         return start(new Intent(Intent.ACTION_VIEW, Uri.parse(u))) ? "opened" : "open nahi hua";
+    }
+
+    // ---------------- search in a named app / site ("play store pe X search karo") ----------------
+    // names he may say (English, Roman, Hindi, Urdu) | app package | search link (%s = words) or a special kind
+    public static final String[][] SITES = {
+        {"play store,playstore,play stor,plestore,google play,प्ले स्टोर,प्लेस्टोर,पले स्टोर,پلے سٹور,پلے اسٹور,پلے سٹور,پلےسٹور",
+            "com.android.vending", "market"},
+        {"youtube,you tube,yutub,यूट्यूब,यूटूब,یوٹیوب,یو ٹیوب", "com.google.android.youtube",
+            "https://www.youtube.com/results?search_query=%s"},
+        {"aliexpress,ali express,अलीएक्सप्रेस,علی ایکسپریس", "com.alibaba.aliexpresshd",
+            "https://www.aliexpress.com/wholesale?SearchText=%s"},
+        {"alibaba,ali baba,अलीबाबा,अली बाबा,علی بابا,علیبابا", "com.alibaba.intl.android.apps.poseidon",
+            "https://www.alibaba.com/trade/search?SearchText=%s"},
+        {"daraz,daraaz,दराज़,दराज,دراز", "com.daraz.android", "https://www.daraz.pk/catalog/?q=%s"},
+        {"amazon,amezon,अमेज़न,अमेजन,ایمازون,امیزون", "com.amazon.mShop.android.shopping",
+            "https://www.amazon.com/s?k=%s"},
+        {"flipkart,फ्लिपकार्ट,فلپ کارٹ", "com.flipkart.android", "https://www.flipkart.com/search?q=%s"},
+        {"temu,टेमू,ٹیمو", "com.einnovation.temu", "https://www.temu.com/search_result.html?search_key=%s"},
+        {"shein,शीन,شین", "com.zzkko", "https://www.shein.com/pdsearch/%s/"},
+        {"olx,ओएलएक्स,او ایل ایکس", "com.olx.pk", "https://www.olx.com.pk/items/q-%s"},
+        {"tiktok,tik tok,टिकटॉक,टिक टॉक,ٹک ٹاک,ٹکٹاک", "com.zhiliaoapp.musically",
+            "https://www.tiktok.com/search?q=%s"},
+        {"facebook,fb,फेसबुक,فیس بک,فیسبک", "com.facebook.katana", "https://www.facebook.com/search/top?q=%s"},
+        {"instagram,insta,इंस्टाग्राम,इंस्टा,انسٹاگرام,انسٹا", "com.instagram.android", "app"},
+        {"whatsapp,whats app,व्हाट्सएप,व्हाट्सऐप,واٹس ایپ,واٹساپ", "com.whatsapp", "app"},
+        {"spotify,स्पॉटिफाई,سپوٹیفائی", "com.spotify.music", "spotify"},
+        {"pinterest,पिंटरेस्ट,پنٹرسٹ", "com.pinterest", "https://www.pinterest.com/search/pins/?q=%s"},
+        {"twitter,ट्विटर,ٹویٹر", "com.twitter.android", "https://x.com/search?q=%s"},
+        {"wikipedia,विकिपीडिया,وکی پیڈیا", "org.wikipedia", "https://en.wikipedia.org/w/index.php?search=%s"},
+        {"netflix,नेटफ्लिक्स,نیٹ فلکس", "com.netflix.mediaclient", "https://www.netflix.com/search?q=%s"},
+        {"google maps,maps,map,मैप्स,मैप,میپس,میپ,نقشہ", "com.google.android.apps.maps", "geo"},
+    };
+
+    /** Which site/app he named in his sentence (-1 = none). */
+    public static int findSite(String low) {
+        if (low == null) return -1;
+        String t = " " + low.toLowerCase(Locale.ROOT).replaceAll("[.,!?\u0964\u061f]", " ").replaceAll("\\s+", " ") + " ";
+        int best = -1, bestLen = 0;
+        for (int i = 0; i < SITES.length; i++)
+            for (String n : SITES[i][0].split(","))
+                if (n.length() > bestLen && t.contains(" " + n + " ")) { best = i; bestLen = n.length(); }
+        return best;
+    }
+
+    /** His words without the site's own name. */
+    public static String withoutSite(int site, String low) {
+        String t = " " + low.toLowerCase(Locale.ROOT).replaceAll("[.,!?\u0964\u061f]", " ").replaceAll("\\s+", " ") + " ";
+        if (site < 0) return t.trim();
+        String[] ns = SITES[site][0].split(",");
+        java.util.Arrays.sort(ns, new java.util.Comparator<String>() {
+            public int compare(String a, String b) { return b.length() - a.length(); }
+        });
+        for (String n : ns) t = t.replace(" " + n + " ", " ");
+        return t.replaceAll("\\s+", " ").trim();
+    }
+
+    public static String siteName(int site) {
+        String n = SITES[site][0].split(",")[0];
+        return n.substring(0, 1).toUpperCase(Locale.ROOT) + n.substring(1);
+    }
+
+    private static boolean installed(String pkg) {
+        try { ctx().getPackageManager().getPackageInfo(pkg, 0); return true; } catch (Throwable e) { return false; }
+    }
+
+    /** Opens the search for q inside that app (or its website when the app isn't on the phone). */
+    public static String searchOn(int site, String q) {
+        if (site < 0 || site >= SITES.length) return web(q);
+        String pkg = SITES[site][1], how = SITES[site][2], nm = siteName(site);
+        String e = Uri.encode(q);
+        if (how.equals("market")) {
+            Intent it = new Intent(Intent.ACTION_VIEW, Uri.parse("market://search?q=" + e + "&c=apps"));
+            it.setPackage(pkg);
+            if (start(it)) return "Play Store mein search kiya: " + q;
+            return url("https://play.google.com/store/search?q=" + e + "&c=apps").equals("opened")
+                    ? "Play Store (website) mein search kiya: " + q : "Play Store nahi khula";
+        }
+        if (how.equals("geo")) {
+            Intent it = new Intent(Intent.ACTION_VIEW, Uri.parse("geo:0,0?q=" + e));
+            it.setPackage(pkg);
+            if (start(it) || start(new Intent(Intent.ACTION_VIEW, Uri.parse("geo:0,0?q=" + e))))
+                return "Maps mein dhoonda: " + q;
+            return url("https://www.google.com/maps/search/" + e).equals("opened") ? "Maps mein dhoonda: " + q : "Maps nahi khula";
+        }
+        if (how.equals("spotify")) {
+            Intent it = new Intent(Intent.ACTION_VIEW, Uri.parse("spotify:search:" + e));
+            if (start(it)) return "Spotify mein search kiya: " + q;
+            return url("https://open.spotify.com/search/" + e).equals("opened") ? "Spotify mein search kiya: " + q : "Spotify nahi khula";
+        }
+        if (how.startsWith("http")) {
+            String link = how.replace("%s", e);
+            if (installed(pkg)) {
+                Intent it = new Intent(Intent.ACTION_VIEW, Uri.parse(link));
+                it.setPackage(pkg);
+                if (start(it)) return nm + " app mein search kiya: " + q;
+            }
+            if (!installed(pkg) && url(link).equals("opened")) return nm + " (website) mein search kiya: " + q;
+        }
+        // the app is there but takes no link (WhatsApp, Instagram ...): open it, tap its search, type
+        if (installed(pkg)) {
+            Intent it = ctx().getPackageManager().getLaunchIntentForPackage(pkg);
+            if (it != null && start(it)) {
+                try { Thread.sleep(2500); } catch (Exception ignored) { }
+                if (AffiAccess.instance == null) return nm + " khol di, lekin search ke liye Accessibility (ShutUp) on karni hogi";
+                AffiAccess.run("click:Search\nwait:700\ntype:" + q + "\nwait:300\nenter");
+                return nm + " mein search kiya: " + q;
+            }
+        }
+        if (how.startsWith("http") && url(how.replace("%s", e)).equals("opened")) return nm + " (website) mein search kiya: " + q;
+        return nm + " phone mein nahi mili";
+    }
+
+    /** App not on the phone: open its Play Store search so he can install it. */
+    public static String playStoreFor(String name) {
+        return searchOn(0, name);
     }
 
     /** Search inside whatever app is on screen: tap its search, type, enter. */
