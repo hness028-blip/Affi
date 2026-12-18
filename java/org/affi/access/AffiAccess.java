@@ -40,6 +40,7 @@ public class AffiAccess extends AccessibilityService {
         super.onServiceConnected();
         instance = this;
         if (prefs().getBoolean("bubble", true)) showBubbleNow();
+        AffiLock.ensureReceiver(this);
     }
 
     @Override
@@ -150,6 +151,12 @@ public class AffiAccess extends AccessibilityService {
 
     @Override
     public void onAccessibilityEvent(AccessibilityEvent event) {
+        try {
+            if (event != null && event.getEventType() == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED
+                    && event.getPackageName() != null) {
+                AffiLock.onWindow(this, event.getPackageName().toString());
+            }
+        } catch (Throwable ignored) { }
         try {
             if (event == null || event.getEventType() != AccessibilityEvent.TYPE_NOTIFICATION_STATE_CHANGED) return;
             CharSequence pkgCs = event.getPackageName();
