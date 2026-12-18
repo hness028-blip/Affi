@@ -7,6 +7,22 @@
 from affi_base import *  # noqa
 from kivy.clock import Clock
 
+try:   # more Hindi-letter app names (Gemini often writes his Urdu in Hindi letters)
+    import affi_part26 as _p26
+    _p26.URDU_APPS.update({
+        "टर्मक्स": "termux", "टरमक्स": "termux", "मैप्स": "maps", "मैप": "maps", "मैप्स": "maps",
+        "गूगल मैप्स": "maps", "जीमेल": "gmail", "गूगल": "google", "टिक टॉक": "tiktok",
+        "टिकटॉक": "tiktok", "स्नैपचैट": "snapchat", "टेलीग्राम": "telegram", "मैसेंजर": "messenger",
+        "मैसेज": "messages", "मैसेजेस": "messages", "फोन": "phone", "फ़ोन": "phone",
+        "कैलकुलेटर": "calculator", "घड़ी": "clock", "अलार्म": "clock", "प्ले स्टोर": "play store",
+        "स्पॉटिफाई": "spotify", "नेटफ्लिक्स": "netflix", "कैलेंडर": "calendar", "फाइल्स": "files",
+        "फ़ाइल्स": "files", "चैटजीपीटी": "chatgpt", "चैट जीपीटी": "chatgpt", "क्लॉड": "claude",
+        "सेटिंग्स": "settings", "कैमरे": "camera", "व्हाट्सऐप": "whatsapp", "वॉट्सऐप": "whatsapp",
+        "इंस्टा": "instagram", "यूट्यूब म्यूजिक": "youtube music", "ब्रेव": "brave",
+    })
+except Exception:
+    pass
+
 
 class AppPart67:
 
@@ -142,3 +158,74 @@ class AppPart67:
             self.say("Theek hai, sirf jab aap bolenge tab bolungi.")
             return None
         return super().run_command(text, original)
+
+
+# ---------- Hindi (Devanagari) letters -> Roman Urdu, for the "Suna" line ----------
+_DV_CONS = {
+    "क": "k", "ख": "kh", "ग": "g", "घ": "gh", "ङ": "n", "च": "ch", "छ": "chh", "ज": "j",
+    "झ": "jh", "ञ": "n", "ट": "t", "ठ": "th", "ड": "d", "ढ": "dh", "ण": "n", "त": "t",
+    "थ": "th", "द": "d", "ध": "dh", "न": "n", "प": "p", "फ": "f", "ब": "b", "भ": "bh",
+    "म": "m", "य": "y", "र": "r", "ल": "l", "व": "w", "श": "sh", "ष": "sh", "स": "s",
+    "ह": "h", "क़": "q", "ख़": "kh", "ग़": "gh", "ज़": "z", "फ़": "f", "ड़": "r", "ढ़": "rh",
+}
+_DV_VOW = {"अ": "a", "आ": "aa", "इ": "i", "ई": "ee", "उ": "u", "ऊ": "oo", "ए": "e", "ऐ": "ai",
+           "ओ": "o", "औ": "au", "ऋ": "ri", "ऑ": "o"}
+_DV_SIGN = {"ा": "a", "ि": "i", "ी": "i", "ु": "u", "ू": "u", "े": "e", "ै": "ai", "ो": "o",
+            "ौ": "au", "ृ": "ri", "ॉ": "o"}
+_DV_NUKTA = "\u093c"
+_DV_HALANT = "\u094d"
+
+
+def roman_urdu(text):
+    """Turns Hindi letters into Roman Urdu; other text stays as it is."""
+    if not text or not any("\u0900" <= c <= "\u097f" for c in text):
+        return text
+    out, i, n = [], 0, len(text)
+    while i < n:
+        c = text[i]
+        if i + 1 < n and text[i + 1] == _DV_NUKTA and (c + _DV_NUKTA) in _DV_CONS:
+            c = c + _DV_NUKTA
+            i += 1
+        if c in _DV_CONS:
+            out.append(_DV_CONS[c])
+            nxt = text[i + 1] if i + 1 < n else ""
+            if nxt in _DV_SIGN:
+                out.append(_DV_SIGN[nxt])
+                i += 1
+            elif nxt == _DV_HALANT:
+                i += 1
+            elif nxt and ("\u0900" <= nxt <= "\u097f") and nxt not in "ंँः":
+                out.append("a")                    # inside a word: short a
+            # end of word: no extra 'a' (kar, nahin)
+        elif c in _DV_VOW:
+            out.append(_DV_VOW[c])
+        elif c in "ंँ":
+            out.append("n")
+        elif c == "ः":
+            out.append("h")
+        elif c in "।॥":
+            out.append(".")
+        elif "\u0966" <= c <= "\u096f":
+            out.append(str(ord(c) - 0x966))
+        else:
+            out.append(c)
+        i += 1
+    return "".join(out)
+
+
+_old_poll67 = AppPart67._p31_poll
+
+
+def _poll_roman(self):
+    r = _old_poll67(self)
+    try:
+        t = self.heard_lbl.text or ""
+        rt = roman_urdu(t)
+        if rt != t:
+            self.heard_lbl.text = rt
+    except Exception:
+        pass
+    return r
+
+
+AppPart67._p31_poll = _poll_roman
