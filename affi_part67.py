@@ -254,6 +254,20 @@ class AppPart67:
             cur = str(self.settings.get("live_model", "?")).split("/")[-1]
             self.heard_lbl.text = "Model: %s\nList: %s" % (cur, ", ".join(x.split("/")[-1] for x in lst))
             return None
+        if t in ("screen nazar band", "screen watch band", "screen dekhna band"):
+            try:
+                self._live().setWatch(False)
+            except Exception:
+                pass
+            self.say("Theek hai, screen pe nazar band.")
+            return None
+        if t in ("screen nazar on", "screen watch on", "screen dekhti raho"):
+            try:
+                self._live().setWatch(True)
+            except Exception:
+                pass
+            self.say("Theek hai, screen pe nazar rakhungi.")
+            return None
         if t in ("chup band", "khud bolo", "chatty on"):
             self.settings["chatty"] = True
             self.save_settings()

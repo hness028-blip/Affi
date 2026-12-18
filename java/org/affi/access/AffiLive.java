@@ -488,6 +488,39 @@ public class AffiLive {
     }
 
     private static Thread nudger;
+    private static volatile long lastWatch = 0;
+    private static volatile int lastScreenHash = 0;
+    public static volatile boolean watchOn = true;
+    public static void setWatch(boolean on) { watchOn = on; }
+    private static final String[] RISK = {"you have won", "you won", "congratulations", "lottery",
+            "prize", "claim now", "otp", "one time password", "verification code", "do not share",
+            "password", "pin code", "cvv", "card number", "bank account", "virus", "infected",
+            "your phone is", "urgent", "suspended", "blocked", "verify your account", "wire",
+            "gift card", "crypto", "investment", "double your", "error", "failed", "not responding",
+            "jeet", "inaam", "mubarak ho", "lucky draw", "account band"};
+
+    /** Watches the screen while the call is on: if a new page has scam / warning words, she tells him. */
+    private static void watchScreen() {
+        try {
+            if (!watchOn || AffiAccess.instance == null || !"live".equals(st) || !playQ.isEmpty()) return;
+            if (AffiDo.isPrivate(AffiAccess.currentPkg())) return;
+            String pkg = AffiAccess.currentPkg();
+            if (pkg != null && pkg.contains("org.affi")) return;          // ShutUp itself
+            String t = AffiAccess.screenText();
+            if (t == null || t.length() < 20) return;
+            int h = t.hashCode();
+            if (h == lastScreenHash) return;
+            lastScreenHash = h;
+            String low = t.toLowerCase(java.util.Locale.ROOT);
+            String hit = null;
+            for (String w : RISK) if (low.contains(w)) { hit = w; break; }
+            if (hit == null) return;
+            sendNudge("(System: you are watching his screen. A new screen just appeared with '" + hit
+                + "' on it. Screen text: " + (t.length() > 1500 ? t.substring(0, 1500) : t)
+                + " -- If anything looks wrong, risky, a scam, an error or a warning, tell him in one or "
+                + "two short lines what it says and where. If it is harmless, say nothing.)");
+        } catch (Throwable ignored) { }
+    }
 
     /** If both are quiet for a while she starts talking again herself (max 2 times in a row). */
     private static synchronized void startNudger() {
@@ -498,6 +531,7 @@ public class AffiLive {
                     try { Thread.sleep(1000); } catch (Exception e) { return; }
                     long now = System.currentTimeMillis();
                     lastTalk = now;                                   // call mode: never sleeps
+                    if (now - lastWatch > 3000) { lastWatch = now; watchScreen(); }
                     if (!toolNudged && now - lastToolRes > 5000 && lastHer < lastToolRes
                             && "live".equals(st) && playQ.isEmpty()) {
                         toolNudged = true;
