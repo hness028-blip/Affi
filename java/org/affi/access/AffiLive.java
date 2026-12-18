@@ -223,13 +223,7 @@ public class AffiLive {
             String sys = systemText + " He talks slowly and mixes Urdu, Punjabi and English: "
                     + "wait for him to finish, understand the meaning even if words are unclear, and "
                     + "ask him to repeat only when you really could not understand. Do phone jobs "
-                    + "at once with the tools, no confirmation questions. "
-                    + "For weather, snow/rain timing, traffic or rush on a road, news, prices, "
-                    + "scores or anything about today: use Google Search yourself and SAY the "
-                    + "answer with details (times, temperatures, where it is clear, how long the "
-                    + "drive takes) - do NOT open Maps, Chrome or any app for that. Open Maps or "
-                    + "another app ONLY when he clearly says to open it. After every tool result, "
-                    + "always speak the answer out loud at once - never stay silent.";
+                    + "at once with the tools, no confirmation questions.";
             setup.put("systemInstruction", new JSONObject().put("parts",
                     new JSONArray().put(new JSONObject().put("text", sys))));
             if (advanced) {
@@ -252,9 +246,7 @@ public class AffiLive {
             }
             setup.put("inputAudioTranscription", new JSONObject());
             setup.put("outputAudioTranscription", new JSONObject());
-            JSONArray tl = (toolsJson != null && toolsJson.length() > 2) ? new JSONArray(toolsJson) : new JSONArray();
-            if (advanced) tl.put(new JSONObject().put("googleSearch", new JSONObject()));
-            if (tl.length() > 0) setup.put("tools", tl);
+            if (toolsJson != null && toolsJson.length() > 2) setup.put("tools", new JSONArray(toolsJson));
             return new JSONObject().put("setup", setup).toString();
         } catch (Exception e) {
             return "{}";
@@ -322,13 +314,7 @@ public class AffiLive {
         }
     }
 
-    private static volatile long lastToolRes = 0;
-    private static volatile boolean toolNudged = true;
-
     public static void sendToolResult(String id, String name, String result) {
-        if (result != null && result.length() > 3000) result = result.substring(0, 3000);
-        lastToolRes = System.currentTimeMillis();
-        toolNudged = false;
         try {
             JSONObject resp = new JSONObject().put("id", id).put("name", name)
                     .put("response", new JSONObject().put("result", result));
@@ -419,8 +405,6 @@ public class AffiLive {
         } catch (Throwable ignored) { }
     }
 
-    public static void nudge(String text) { sendNudge(text); }
-
     /** Text that makes her speak by herself (sent as live input, not as a chat turn). */
     private static void sendNudge(String text) {
         try {
@@ -444,13 +428,6 @@ public class AffiLive {
                     try { Thread.sleep(1000); } catch (Exception e) { return; }
                     long now = System.currentTimeMillis();
                     lastTalk = now;                                   // call mode: never sleeps
-                    if (!toolNudged && now - lastToolRes > 4000 && lastHer < lastToolRes
-                            && "live".equals(st) && playQ.isEmpty()) {
-                        toolNudged = true;
-                        sendNudge("(System: you got the result of the tool. Now tell him the answer "
-                            + "out loud in his language, short and clear.)");
-                        continue;
-                    }
                     if (!chatty || !"live".equals(st) || !playQ.isEmpty()) continue;
                     if (now - lastHim < 14000 || now - lastHer < 14000 || now - lastNudge < 25000) continue;
                     if (nudges >= 2) continue;
@@ -516,10 +493,7 @@ public class AffiLive {
                         }
                         int raw = (int) Math.sqrt(sum / Math.max(1, n / 2));
                         // digital boost: quiet / far voice is raised up to 4x, loud stays as is
-                        // earbuds / hands-free mic is next to the mouth: no boost (boost made it sound broken);
-                        // phone mic: gentle boost up to 2x for a far voice
-                        float maxG = (btOn || headset) ? 1f : 2f;
-                        float want = raw < 120 ? 1f : Math.max(1f, Math.min(maxG, 2500f / raw));
+                        float want = raw < 120 ? 1f : Math.max(1f, Math.min(4f, 2500f / raw));
                         gain = want < gain ? want : gain * 0.95f + want * 0.05f;
                         if (gain > 1.05f) {
                             for (int i = 0; i + 1 < n; i += 2) {
