@@ -95,6 +95,19 @@ class AppPart47:
         ref = PillButton("Refresh", size_hint_x=None, width=dp(100))
         head.add_widget(ref)
         box.add_widget(head)
+        allb = PillButton("Sab ko update bhejo", size_hint_y=None, height=dp(44))
+
+        def push_all(*a):
+            def run():
+                try:
+                    _api({"pass": pw, "action": "pushall"})
+                    Clock.schedule_once(lambda dt: self.say("Sab users ko update bhej diya."))
+                except Exception as e:
+                    err = str(e)[:60]
+                    Clock.schedule_once(lambda dt: self.say("Update nahi gaya: " + err))
+            threading.Thread(target=run, daemon=True).start()
+        allb.bind(on_release=push_all)
+        box.add_widget(allb)
         lst = BoxLayout(orientation="vertical", size_hint_y=None, spacing=dp(8))
         lst.bind(minimum_height=lst.setter("height"))
         sv = ScrollView(do_scroll_x=False)
@@ -157,7 +170,7 @@ class AppPart47:
                 active += on
                 uid = u.get("id", "")
                 me = bool(mine) and uid == mine
-                c = BoxLayout(orientation="vertical", size_hint_y=None, height=dp(178),
+                c = BoxLayout(orientation="vertical", size_hint_y=None, height=dp(226),
                               padding=dp(8), spacing=dp(4))
                 nt = (u.get("note") or "").strip()
                 c.add_widget(make_label(("[color=ffd54a]YEH AAP KA PHONE[/color]   " if me else "")
@@ -188,6 +201,12 @@ class AppPart47:
                     dl.bind(on_release=lambda w, uid=uid: delete(uid))
                     r.add_widget(dl)
                 c.add_widget(r)
+                r2 = BoxLayout(size_hint_y=None, height=dp(44), spacing=dp(4))
+                upb = PillButton("Update bhejo")
+                upb.bind(on_release=lambda w, uid=uid: (act(uid, {"push": int(time.time() * 1000)}),
+                                                        self.say("Is user ko update bhej diya.")))
+                r2.add_widget(upb)
+                c.add_widget(r2)
                 lst.add_widget(c)
             title.text = "Users: %d  (active %d)" % (len(users), active)
             if not users:

@@ -98,6 +98,7 @@ async function permFor(env, id, info) {
     chat_limit: u.chat != null ? u.chat : p.chat, live_limit: u.live != null ? u.live : p.live,
     image_limit: u.img != null ? u.img : p.img,
     blocked: !!u.blocked, note: u.note || "",
+    push: Math.max(Number(u.push || 0), Number(cfg.pushAll || 0)),
   };
 }
 
@@ -116,7 +117,7 @@ let P=""; try{P=localStorage.getItem("su_p")||""}catch(e){} document.getElementB
 async function api(b){P=document.getElementById("p").value;const r=await fetch("/panel/api",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify(Object.assign({pass:P},b))});if(r.status==403){alert("Ghalat password");throw 0}try{localStorage.setItem("su_p",P)}catch(e){}return r.json()}
 function esc(s){return String(s==null?"":s).replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]))}
 async function load(){const d=await api({action:"list"});
- document.getElementById("cfg").innerHTML='<div class="u"><b>Naye users ka plan:</b> <select id="dp">'+PL.map(x=>'<option'+(x==d.cfg.defaultPlan?' selected':'')+'>'+x+'</option>').join("")+'</select> <button onclick="saveCfg()">Save</button><div class="m">Basic = sirf chat. Pro = chat, Live, tools, PDF, kuch apps. Full = sab kuch. Roz ki had: Basic 30 sawal, Pro 200 sawal + 30 min Live, Full 300 sawal + 120 min Live (har user ke liye alag bhi badal sakte hain).</div></div>';
+ document.getElementById("cfg").innerHTML='<div class="u"><b>Naye users ka plan:</b> <select id="dp">'+PL.map(x=>'<option'+(x==d.cfg.defaultPlan?' selected':'')+'>'+x+'</option>').join("")+'</select> <button onclick="saveCfg()">Save</button> <button onclick="pushAll()" style="background:#16a34a">Sab ko update bhejo</button><div class="m">Basic = sirf chat. Pro = chat, Live, tools, PDF, kuch apps. Full = sab kuch. Roz ki had: Basic 30 sawal, Pro 200 sawal + 30 min Live, Full 300 sawal + 120 min Live (har user ke liye alag bhi badal sakte hain).</div></div>';
  document.getElementById("list").innerHTML=d.users.length?"":"Abhi koi user nahi.";
  for(const u of d.users){const pf=u.features||null;const el=document.createElement("div");el.className="u";
   el.innerHTML='<div style="color:#ffd54a;font-weight:bold">'+(u.note?'Note: '+esc(u.note):'')+'</div><b>'+esc(u.name||"?")+'</b> <span class="m">'+esc(u.phone||"")+' | v'+esc(u.version||"")+' | '+esc((u.last||"").slice(0,16).replace("T"," "))+'</span><div class="m">ID: '+esc(u.id)+'</div>'+
@@ -124,11 +125,13 @@ async function load(){const d=await api({action:"list"});
   '<div class="m">Features (khaali chhorein to plan wale):</div><div>'+F.map(f=>'<label class="f"><input type="checkbox" class="ft" value="'+f+'"'+(pf&&pf.includes(f)?' checked':'')+'> '+N[f]+'</label>').join("")+'</div>'+
   '<div>Apps (comma se, * = sab): <input class="ap" style="width:95%" value="'+esc(u.apps==null?"":u.apps)+'" placeholder="plan wali"></div>'+
   '<div>Roz ke sawal: <input class="ch" style="width:80px" value="'+esc(u.chat==null?"":u.chat)+'" placeholder="plan"> Live minute: <input class="lv" style="width:80px" value="'+esc(u.live==null?"":u.live)+'" placeholder="plan"></div>'+
-  '<div style="margin-top:8px"><button class="sv">Save</button> <button class="dl" style="background:#b91c1c">Delete</button></div>';
+  '<div style="margin-top:8px"><button class="sv">Save</button> <button class="up" style="background:#16a34a">Update bhejo</button> <button class="dl" style="background:#b91c1c">Delete</button></div>';
   el.querySelector(".sv").onclick=async()=>{const ft=[...el.querySelectorAll(".ft:checked")].map(x=>x.value);const num=v=>v.trim()===""?null:Number(v);
    await api({action:"set",id:u.id,data:{note:el.querySelector(".nt").value.trim(),plan:el.querySelector(".pl").value,blocked:el.querySelector(".bl").checked,features:ft.length?ft:null,apps:el.querySelector(".ap").value.trim()===""?null:el.querySelector(".ap").value.trim(),chat:num(el.querySelector(".ch").value),live:num(el.querySelector(".lv").value)}});alert("Saved")};
+  el.querySelector(".up").onclick=async()=>{await api({action:"set",id:u.id,data:{push:Date.now()}});alert("Is user ko update bhej diya")};
   el.querySelector(".dl").onclick=async()=>{if(confirm("Delete "+u.id+"?")){await api({action:"del",id:u.id});load()}};
   document.getElementById("list").appendChild(el)}}
+async function pushAll(){if(confirm("Sab users ko update bhejein?")){await api({action:"pushall"});alert("Sab ko update bhej diya")}}
 async function saveCfg(){await api({action:"cfg",defaultPlan:document.getElementById("dp").value});alert("Saved")}
 </script></body></html>`;
 
@@ -159,8 +162,15 @@ async function panelApi(req, env) {
     return Response.json({ ok: true });
   }
   if (b.action === "del" && b.id) { await env.KV.delete("u:" + b.id); return Response.json({ ok: true }); }
+  if (b.action === "pushall") {          // send the newest update to every phone
+    const cfg = JSON.parse((await env.KV.get("cfg")) || "{}");
+    cfg.pushAll = Date.now();
+    await env.KV.put("cfg", JSON.stringify(cfg));
+    return Response.json({ ok: true });
+  }
   if (b.action === "cfg") {
-    await env.KV.put("cfg", JSON.stringify({ defaultPlan: b.defaultPlan || "Full" }));
+    const old = JSON.parse((await env.KV.get("cfg")) || "{}");
+    await env.KV.put("cfg", JSON.stringify(Object.assign(old, { defaultPlan: b.defaultPlan || "Full" })));
     return Response.json({ ok: true });
   }
   return Response.json({ ok: false });
