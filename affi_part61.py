@@ -71,7 +71,7 @@ EDIT_RE = re.compile(r"^(?:meri |is |us )?(?:website|site|web site)\s+(?:mein|me
 ASK_SITE = {
     "name": "make_website",
     "description": (
-        "Build a REAL website for him and put it ONLINE with its own link (copied to his "
+        "YOU CAN publish websites: this tool builds a REAL website for him and put it ONLINE with its own link (copied to his "
         "clipboard). Use whenever he wants a website, online shop, business page or landing page "
         "(e.g. 'online furniture bechna hai, website bana do'). details = everything he said: "
         "business, products, city, shop name, phone/WhatsApp, colors, language. Takes about a minute; "
@@ -97,6 +97,10 @@ PIC_REQ = 6161
 try:
     import affi_part31 as _p31
     _fd = _p31.TOOLS[0]["functionDeclarations"]
+    for _f in _fd:                       # write_code must not be used for websites any more
+        if _f.get("name") == "write_code":
+            _f["description"] = (_f.get("description", "").replace(" or a website", "")
+                                 + " NOT for websites, shops or landing pages: use make_website for those.")
     if not any(f.get("name") == "make_website" for f in _fd):
         _fd.append(ASK_SITE)
         _fd.append(EDIT_SITE)
@@ -492,7 +496,8 @@ class AppPart61:
             return super()._p31_tool(raw)
         name = c.get("name")
         args = c.get("args") or {}
-        if name == "write_code" and re.search(SITE_W, str(args.get("task", "")).lower()):
+        if name == "write_code" and re.search(SITE_W + r"|\b(store|shop|dukan|dukaan|page|sell|bechna|landing|portfolio)\b",
+                                              str(args.get("task", "")).lower()):
             name, args = "make_website", {"details": args.get("task", "")}
         if name == "website_pictures":
             Clock.schedule_once(lambda dt: self.website_pictures())
@@ -631,3 +636,9 @@ class AppPart61:
                 write_crash("p61 home: %s" % e)
             except Exception:
                 pass
+
+    def _p31_system(self):
+        s = super()._p31_system()
+        return s + (" WEBSITES: you CAN make real websites that go online with a link. When he wants a website, "
+                    "online shop or business page, call make_website with all details (never write_code, never say "
+                    "you can't host it). For photos for the site call website_pictures; to change it call edit_website.")
