@@ -166,7 +166,9 @@ public class AffiLive {
             "chrome", "क्रोम", "browser", "ब्राउज़र", "please", "zara", "ज़रा", "जरा", "padho", "पढ़ो", "पढो",
             "read", "phir", "फिर", "dhoondo", "ढूंढो", "batao", "बताओ", "mujhe", "मुझे", "ye", "यह", "ये",
             "wo", "वो", "के", "ke", "liye", "लिए", "hai", "है", "on", "the", "for", "kijiye", "कीजिए", "dena",
-            "देना", "de", "दे", "sunao", "सुनाओ", "suna", "सुना", "and"));
+            "देना", "de", "दे", "sunao", "सुनाओ", "suna", "सुना", "and", "ok", "okay", "ओके", "hi", "ही", "bas",
+            "बस", "yaar", "यार", "acha", "achha", "अच्छा", "haan", "हाँ", "हां", "ji", "जी", "اوکے", "بس", "یار",
+            "ہاں", "جی", "کرو", "کر", "اور", "میں", "پر", "گوگل", "سرچ"));
 
     private static void heardPiece(String t) {
         synchronized (jHeard) {
@@ -203,22 +205,47 @@ public class AffiLive {
     private static final String[] HOME_W = {"home screen", "होम स्क्रीन", "home pe", "होम पे", "band karo app",
             "app band", "ऐप बंद", "बंद करो"};
 
-    // Hindi letters -> roman, for app names ("ब्रेव" -> "brev")
-    private static String roman(String t) {
+    // Hindi letters -> Roman Urdu ("इंग्लिश" -> "inglish", "स्टोरी" -> "stori"); other text unchanged
+    private static final java.util.Map<Character, String> CONS = new java.util.HashMap<Character, String>();
+    private static final java.util.Map<Character, String> VOW = new java.util.HashMap<Character, String>();
+    private static final java.util.Map<Character, String> MATRA = new java.util.HashMap<Character, String>();
+    static {
+        String[][] c = {{"क","k"},{"ख","kh"},{"ग","g"},{"घ","gh"},{"ङ","n"},{"च","ch"},{"छ","chh"},{"ज","j"},{"झ","jh"},
+                {"ञ","n"},{"ट","t"},{"ठ","th"},{"ड","d"},{"ढ","dh"},{"ण","n"},{"त","t"},{"थ","th"},{"द","d"},{"ध","dh"},
+                {"न","n"},{"प","p"},{"फ","f"},{"ब","b"},{"भ","bh"},{"म","m"},{"य","y"},{"र","r"},{"ल","l"},{"व","v"},
+                {"श","sh"},{"ष","sh"},{"स","s"},{"ह","h"},{"\u0958","q"},{"\u0959","kh"},{"\u095a","gh"},
+                {"\u095b","z"},{"\u095c","r"},{"\u095d","rh"},{"\u095e","f"}};
+        for (String[] p : c) CONS.put(p[0].charAt(0), p[1]);
+        String[][] v = {{"अ","a"},{"आ","aa"},{"इ","i"},{"ई","ee"},{"उ","u"},{"ऊ","oo"},{"ए","e"},{"ऐ","ai"},
+                {"ओ","o"},{"औ","au"},{"ऋ","ri"},{"ऑ","o"}};
+        for (String[] p : v) VOW.put(p[0].charAt(0), p[1]);
+        String[][] m = {{"ा","a"},{"ि","i"},{"ी","i"},{"ु","u"},{"ू","u"},{"े","e"},{"ै","ai"},{"ो","o"},
+                {"ौ","au"},{"ृ","ri"},{"ॉ","o"}};
+        for (String[] p : m) MATRA.put(p[0].charAt(0), p[1]);
+    }
+
+    static String roman(String t) {
+        if (t == null) return "";
         StringBuilder o = new StringBuilder();
-        java.util.Map<Character, String> m = new java.util.HashMap<Character, String>();
-        String[][] pairs = {{"क","k"},{"ख","kh"},{"ग","g"},{"घ","gh"},{"च","ch"},{"छ","ch"},{"ज","j"},{"झ","jh"},
-                {"ट","t"},{"ठ","th"},{"ड","d"},{"ढ","dh"},{"त","t"},{"थ","th"},{"द","d"},{"ध","dh"},{"न","n"},
-                {"प","p"},{"फ","f"},{"ब","b"},{"भ","bh"},{"म","m"},{"य","y"},{"र","r"},{"ल","l"},{"व","v"},
-                {"श","sh"},{"ष","sh"},{"स","s"},{"ह","h"},{"ण","n"},{"ञ","n"},{"ङ","n"},
-                {"अ","a"},{"आ","a"},{"इ","i"},{"ई","i"},{"उ","u"},{"ऊ","u"},{"ए","e"},{"ऐ","ai"},{"ओ","o"},{"औ","au"},
-                {"ा","a"},{"ि","i"},{"ी","i"},{"ु","u"},{"ू","u"},{"े","e"},{"ै","ai"},{"ो","o"},{"ौ","au"},
-                {"ॉ","o"},{"ं","n"},{"ँ","n"},{"्",""},{"़",""}};
-        for (String[] p : pairs) m.put(p[0].charAt(0), p[1]);
-        for (int i = 0; i < t.length(); i++) {
+        int n = t.length();
+        for (int i = 0; i < n; i++) {
             char ch = t.charAt(i);
-            String r = m.get(ch);
-            o.append(r != null ? r : String.valueOf(ch));
+            String cc = CONS.get(ch);
+            if (cc != null) {
+                o.append(cc);
+                char nx = i + 1 < n ? t.charAt(i + 1) : ' ';
+                if (nx == '\u093c') { i++; nx = i + 1 < n ? t.charAt(i + 1) : ' '; }    // nukta
+                if (MATRA.containsKey(nx)) { o.append(MATRA.get(nx)); i++; }
+                else if (nx == '\u094d') { i++; }                                       // halant
+                else if (nx >= '\u0900' && nx <= '\u097f' && nx != '\u0902' && nx != '\u0901')
+                    o.append('a');                                                   // short a inside a word
+            } else if (VOW.containsKey(ch)) o.append(VOW.get(ch));
+            else if (ch == '\u0902' || ch == '\u0901') o.append('n');
+            else if (ch == '\u0903') o.append('h');
+            else if (ch == '\u0964') o.append('.');
+            else if (ch >= '\u0966' && ch <= '\u096f') o.append((char) ('0' + (ch - '\u0966')));
+            else if (ch == '\u093c') { }
+            else o.append(ch);
         }
         return o.toString();
     }
@@ -334,7 +361,7 @@ public class AffiLive {
                 if (w.length() == 0 || STOP.contains(w)) continue;
                 q.append(w).append(' ');
             }
-            String qs = q.toString().trim();
+            String qs = roman(q.toString().trim()).trim();
             if (qs.length() == 0) return;
             eyes(null, "phone_action", "search_read", qs);
         } else {
