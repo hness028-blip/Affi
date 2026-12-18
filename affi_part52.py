@@ -253,7 +253,18 @@ class AppPart52:
         self._p52_busy = True
         Clock.schedule_once(lambda dt: setattr(w["sv"], "scroll_y", 0), 0.1)
         msgs = [{"role": m["role"], "content": m["content"]} for m in h[-MAX_KEEP:]]
+        while msgs and msgs[0]["role"] != "user":
+            msgs.pop(0)
+        if msgs and hasattr(self, "_p53_memory"):
+            # same memory as Gemini: saved facts, summary and recent talk go with the question
+            msgs[-1] = {"role": "user", "content": self._p53_memory(msgs[-1]["content"])}
+        try:
+            self._p28_add("u", question)
+        except Exception:
+            pass
         pw = self.settings.get("claude_pass", "")
+
+        self._p52_first = None
 
         def run():
             try:
@@ -262,6 +273,35 @@ class AppPart52:
                 code, d = 0, {"error": str(e)[:120]}
             Clock.schedule_once(lambda dt: self._p52_got(code, d, question))
         threading.Thread(target=run, daemon=True).start()
+
+        # Gemini works on the same question at the same time; the first good answer is spoken
+        if hasattr(self, "ask_gemini_text"):
+            gq = self._p53_memory(question) if hasattr(self, "_p53_memory") else question
+
+            def run_g():
+                try:
+                    g, ok = self.ask_gemini_text(gq), True
+                except Exception as e:
+                    g, ok = "Error: " + str(e)[:100], False
+                Clock.schedule_once(lambda dt: self._p52_gemini(g, ok))
+            threading.Thread(target=run_g, daemon=True).start()
+
+    def _p52_gemini(self, text, ok):
+        w = getattr(self, "_p52_w", None)
+        if w:
+            w["lst"].add_widget(self._p52_bubble("assistant", "Gemini ka jawab:\n" + text))
+            Clock.schedule_once(lambda dt: setattr(w["sv"], "scroll_y", 0), 0.1)
+        if ok and not getattr(self, "_p52_first", None):
+            self._p52_first = "Gemini"
+            try:
+                self._p28_add("a", "[Gemini] " + text[:600])
+            except Exception:
+                pass
+            if len(text) <= 300:
+                try:
+                    self.say(text)
+                except Exception:
+                    pass
 
     def _p52_got(self, code, d, question):
         self._p52_busy = False
@@ -287,7 +327,15 @@ class AppPart52:
                 self._p52_save_hist(h[:-1])
         else:
             self._p52_save_hist(self._p52_hist() + [{"role": "assistant", "content": text}])
-            if len(text) <= 300:
+            try:
+                self._p28_add("a", "[Claude] " + text[:600])
+            except Exception:
+                pass
+            first = not getattr(self, "_p52_first", None)
+            self._p52_first = self._p52_first or "Claude"
+            if not first:
+                pass
+            elif len(text) <= 300:
                 try:
                     self.say(text)
                 except Exception:
@@ -298,7 +346,7 @@ class AppPart52:
                 except Exception:
                     pass
         if w:
-            w["lst"].add_widget(self._p52_bubble("assistant", text))
+            w["lst"].add_widget(self._p52_bubble("assistant", ("Claude ka jawab:\n" + text) if code == 200 else text))
             Clock.schedule_once(lambda dt: setattr(w["sv"], "scroll_y", 0), 0.1)
 
     # ------------------------------------------------------------ voice / text commands

@@ -156,6 +156,11 @@ class AppPart5:
                         if hasattr(self, "mic_lang") else self.settings.get("lang", "en-IN"))
         intent.putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 5)
         intent.putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, True)
+        if getattr(self, "_p55_offline", False):
+            try:     # no internet: use the phone's offline speech pack if it has one
+                intent.putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE, True)
+            except Exception:
+                pass
         self.recognizer.startListening(intent)
 
     MIC_ERRORS = {1: "network timeout", 2: "internet nahi", 3: "mic audio error",

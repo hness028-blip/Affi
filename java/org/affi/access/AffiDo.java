@@ -363,6 +363,9 @@ public class AffiDo {
         }
     }
 
+    /** What happened with the last visible Termux command (shown on screen). */
+    public static String lastTermux = "";
+
     /** Run in the background; the output comes back later: poll termuxResult(id).
      *  Returns the id, or "failed: ..." if Termux refused at once. */
     public static String termuxBg(String cmd) {
@@ -409,15 +412,29 @@ public class AffiDo {
                 it.setClassName("com.termux", "com.termux.app.RunCommandService");
                 it.setAction("com.termux.RUN_COMMAND");
                 it.putExtra("com.termux.RUN_COMMAND_PATH", "/data/data/com.termux/files/usr/bin/bash");
-                it.putExtra("com.termux.RUN_COMMAND_ARGUMENTS", new String[]{"-c", cmd});
+                // show the command like it was typed, run it, keep the window open
+                String q = "'" + cmd.replace("'", "'\\''") + "'";
+                String script = "echo; echo '$ '" + q + "; " + cmd
+                        + "; rc=$?; echo; echo \"[ShutUp: mukammal - exit $rc]\"; exec bash";
+                it.putExtra("com.termux.RUN_COMMAND_ARGUMENTS", new String[]{"-c", script});
                 it.putExtra("com.termux.RUN_COMMAND_WORKDIR", "/data/data/com.termux/files/home");
                 it.putExtra("com.termux.RUN_COMMAND_BACKGROUND", false);
                 it.putExtra("com.termux.RUN_COMMAND_SESSION_ACTION", "0");
                 if (android.os.Build.VERSION.SDK_INT >= 26) c.startForegroundService(it); else c.startService(it);
-                return "Termux mein chala diya: " + cmd;
-            } catch (Exception ignored) { }
+                lastTermux = "run_command ok";
+                try {   // bring the Termux window to the front so he sees it
+                    Intent o = c.getPackageManager().getLaunchIntentForPackage("com.termux");
+                    if (o != null) start(o);
+                } catch (Exception ignored) { }
+                return "Termux mein likh kar chala diya: " + cmd;
+            } catch (Exception e) {
+                lastTermux = "RUN_COMMAND error: " + e;
+            }
+        } else {
+            lastTermux = "RUN_COMMAND permission nahi (App info > Permissions > Run commands in Termux)";
         }
-        return termuxType(cmd);
+        String r = termuxType(cmd);
+        return r + " | " + lastTermux;
     }
 
     /** Open Termux and paste the command into it (Accessibility). */
