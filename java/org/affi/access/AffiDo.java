@@ -241,7 +241,30 @@ public class AffiDo {
         return url("https://www.youtube.com/results?search_query=" + Uri.encode(q));
     }
 
+    private static final java.util.Set<String> FILL = new java.util.HashSet<>(java.util.Arrays.asList((
+        "affi shutup please zara mujhe ke ki ka ko pe par mein me to o search serch karo kar kr do kardo "
+      + "google gugal on open kholo khol chrome crome krom browser aur phir "
+      + "सर्च करो कर दो गूगल पर पे में की का के को तो ओ ओपन खोलो खोल क्रोम और फिर "
+      + "سرچ کرو کر دو گوگل پر میں کی کا کے کو تو او اوپن کھولو کھول کروم اور پھر").split(" ")));
+
+    /** Drop "chrome open kar to ... search karo" words so only the real question is searched. */
+    static String cleanQ(String q) {
+        if (q == null) return "";
+        StringBuilder b = new StringBuilder();
+        for (String w : q.trim().split("\\s+")) {
+            String t = w.replaceAll("^[\\p{Punct}۔،]+|[\\p{Punct}۔،]+$", "").toLowerCase();
+            if (t.isEmpty() || FILL.contains(t) || t.endsWith("\u094d")) continue;
+            boolean ascii = t.matches("[\\x00-\\x7F]+");
+            if ((t.length() == 1 && !Character.isDigit(t.charAt(0))) || (!ascii && t.length() <= 2)) continue;
+            if (b.length() > 0) b.append(' ');
+            b.append(w);
+        }
+        String r = b.toString().trim();
+        return r.isEmpty() ? q.trim() : r;
+    }
+
     private static String web(String q) {
+        q = cleanQ(q);
         if (url("https://www.google.com/search?q=" + Uri.encode(q)).equals("opened"))
             return "Google par search kiya: " + q;
         Intent it = new Intent(Intent.ACTION_WEB_SEARCH);

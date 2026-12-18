@@ -38,6 +38,30 @@ SEARCH_FILL = re.compile(
     r"google|gugal|youtube|you tube|yutub|on|open|kholo|khol do|chalao|lagao|video|videos)\b|"
     r"सर्च|करो|कर दो|ढूंढो|ढूँढो|गूगल|यूट्यूब|पर|पे|में|की|का|के|سرچ|کرو|کر دو|ڈھونڈو|گوگل|یوٹیوب|پر|میں|کی|کا|کے",
     re.I)
+# word-by-word cleaning (regex \b fails on Hindi/Urdu letters, so "क्रोम ओपन कर तो" stayed in the search)
+FILL_WORDS = set("""
+affi shutup please plz zara mujhe mere liye ke ki ka ko pe par per mein main me mai to tou tu o oh ok acha achha
+search serch sarch karo kar kr do kardo krdo karna kijiye kariye dhoondo dhundo dhoond dhund talash
+google gugal youtube yutub on open opan kholo khol khulo chalao lagao video videos chrome crome krom krome
+browser brave firefox app aur phir fir jao jaake ja ke bata batao dikhao dekho
+सर्च करो कर दो ढूंढो ढूँढो गूगल यूट्यूब पर पे में की का के को तो ओ ओपन खोलो खोल क्रोम ब्राउज़र ब्राउजर और फिर ज़रा जरा मुझे बताओ दिखाओ
+سرچ کرو کر دو ڈھونڈو گوگل یوٹیوب پر پہ میں کی کا کے کو تو او اوپن کھولو کھول کروم براؤزر اور پھر ذرا مجھے بتاؤ دکھاؤ
+""".split())
+
+
+def _clean_q(h):
+    out = []
+    for w in h.split():
+        t = w.strip(" .,!?۔،\"'()").lower()
+        if not t or t in FILL_WORDS or t.endswith("\u094d") or (len(t) == 1 and not t.isdigit()) \
+                or (len(t) <= 2 and not t.isascii() and not t.isdigit()):
+            continue
+        out.append(w.strip(" .,!?۔،"))
+    q = " ".join(out)
+    q = " ".join(SEARCH_FILL.sub(" ", q).split()) if re.fullmatch(r"[A-Za-z0-9 ]*", q) else q
+    return q.strip(" .,!?۔")
+
+
 try:
     import affi_part31 as _p31
     _fd = _p31.TOOLS[0]["functionDeclarations"]
@@ -172,7 +196,7 @@ class AppPart70:
                 "or answer his question about it, in his language, now. Do not call read_screen again."))
             return
         if SEARCH_RE.search(h):
-            q = " ".join(SEARCH_FILL.sub(" ", h).split()).strip(" .,!?۔")
+            q = _clean_q(h)
             if len(q) >= 2:
                 yt = bool(re.search(r"youtube|you tube|yutub|यूट्यूब|یوٹیوب|video", h, re.I))
                 self._p70_run("phone_action", {"a": "youtube" if yt else "search", "q": q})
