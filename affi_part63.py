@@ -76,32 +76,76 @@ class AppPart63:
         if not name:
             return None
         info = {"name": name, "battery": None, "mac": ""}
+        self._p63_err = ""
         try:
             BA = autoclass("android.bluetooth.BluetoothAdapter")
             ad = BA.getDefaultAdapter()
-            devs = ad.getBondedDevices().toArray() if ad is not None else []
-            best = None
-            for dv in devs:
+            devs = list(ad.getBondedDevices().toArray()) if ad is not None else []
+            # connected ones first, then the ones whose name matches the audio device
+            def rank(dv):
                 dn = str(dv.getName() or "")
+                r = 0
                 if dn and (dn == name or dn in name or name in dn):
-                    best = dv
+                    r -= 2
+                if self._p63_call(dv, "isConnected") is True:
+                    r -= 1
+                return r
+            devs.sort(key=rank)
+            good = [d for d in devs if rank(d) < 0] or devs
+            for dv in good[:6]:
+                info["mac"] = info["mac"] or str(dv.getAddress() or "")
+                lv = self._p63_level(dv)
+                if lv is not None:
+                    info["battery"] = lv
+                    info["mac"] = str(dv.getAddress() or "")
                     break
-            if best is not None:
-                info["mac"] = str(best.getAddress() or "")
-                try:
-                    m = best.getClass().getMethod("getBatteryLevel")
-                    lv = int(str(m.invoke(best)))
-                    if 0 <= lv <= 100:
-                        info["battery"] = lv
-                except Exception:
-                    pass
+        except Exception as e:
+            self._p63_err = str(e)[:80]
+        if info["battery"] is None:
+            for k, lv in getattr(self, "_p63_bcast", {}).items():
+                if k and (k == name or k in name or name in k):
+                    info["battery"] = lv
+                    break
+        return info
+
+    def _p63_call(self, dv, meth, *args):
+        try:
+            m = dv.getClass().getMethod(meth)
+            return m.invoke(dv)
         except Exception:
             pass
-        if info["battery"] is None:
-            lv = getattr(self, "_p63_bcast", {}).get(name)
-            if lv is not None:
-                info["battery"] = lv
-        return info
+        try:
+            m = dv.getClass().getDeclaredMethod(meth)
+            m.setAccessible(True)
+            return m.invoke(dv)
+        except Exception:
+            return None
+
+    def _p63_level(self, dv):
+        """Battery % of a bonded device: standard value, then the earbuds' own (left/right/case) values."""
+        try:
+            v = self._p63_call(dv, "getBatteryLevel")
+            if v is not None:
+                lv = int(str(v))
+                if 0 <= lv <= 100:
+                    return lv
+        except Exception:
+            pass
+        try:
+            Integer = autoclass("java.lang.Integer")
+            m = dv.getClass().getMethod("getMetadata", Integer.TYPE)
+            vals = []
+            for key in (10, 11):                       # untethered left / right bud
+                r = m.invoke(dv, Integer(key))
+                if r is not None:
+                    t = "".join(chr(b & 0xFF) for b in r).strip()
+                    if t.isdigit() and 0 < int(t) <= 100:
+                        vals.append(int(t))
+            if vals:
+                return min(vals)
+        except Exception:
+            pass
+        return None
 
     def _p63_listen(self):
         """Some earbuds only send their battery as a broadcast - catch it."""
@@ -121,6 +165,29 @@ class AppPart63:
                     pass
             self._p63_rx = BroadcastReceiver(got, actions=["android.bluetooth.device.action.BATTERY_LEVEL_CHANGED"])
             self._p63_rx.start()
+            # headset vendor events (many earbuds send "+IPHONEACCEV" / "+XEVENT=BATTERY")
+            def vend(ctx, intent):
+                try:
+                    args = intent.getExtras().get("android.bluetooth.headset.extra.VENDOR_SPECIFIC_HEADSET_EVENT_ARGS")
+                    cmd = str(intent.getStringExtra("android.bluetooth.headset.extra.VENDOR_SPECIFIC_HEADSET_EVENT_CMD") or "")
+                    dv = intent.getParcelableExtra("android.bluetooth.device.extra.DEVICE")
+                    a = [str(x) for x in (args or [])]
+                    lv = None
+                    if "IPHONEACCEV" in cmd and len(a) >= 3:
+                        for i in range(1, len(a) - 1, 2):
+                            if a[i] == "1":
+                                lv = (int(a[i + 1]) + 1) * 10
+                    elif "XEVENT" in cmd and a and a[0].upper().startswith("BATTERY"):
+                        lv = int(a[1])
+                    if lv is not None and dv is not None and 0 <= lv <= 100:
+                        self._p63_bcast[str(dv.getName() or "")] = min(lv, 100)
+                except Exception:
+                    pass
+            cats = ["android.bluetooth.headset.intent.category.companyid.%d" % c
+                    for c in (76, 911, 85, 117, 10, 6, 15, 224, 1117)]
+            self._p63_rx2 = BroadcastReceiver(
+                vend, actions=["android.bluetooth.headset.action.VENDOR_SPECIFIC_HEADSET_EVENT"], categories=cats)
+            self._p63_rx2.start()
         except Exception:
             self._p63_rx = None
 
@@ -262,6 +329,21 @@ class AppPart63:
         self.say("%s ki battery %d percent hai." % (info["name"], info["battery"]))
 
     def earbuds_panel(self):
+        try:
+            Clock.schedule_once(lambda dt: self._p63_panel_safe(), 0)
+        except Exception:
+            pass
+
+    def _p63_panel_safe(self):
+        try:
+            self._p63_panel()
+        except Exception as e:
+            try:
+                self.say("Earbuds panel error: %s" % str(e)[:120])
+            except Exception:
+                pass
+
+    def _p63_panel(self):
         info = self.earbuds_info()
         if not info:
             return self.say("Koi earbuds connect nahi hain.")
@@ -269,7 +351,7 @@ class AppPart63:
         box = Card(orientation="vertical", radius=20, padding=dp(16), spacing=dp(10))
         box.add_widget(make_label(info["name"], 19, TEXT, bold=True, halign="center", height=32))
         box.add_widget(make_label(("Battery: %d%%" % info["battery"]) if info["battery"] is not None
-                                  else "Battery: yeh earbuds phone ko nahi batate", 15, CYAN, halign="center",
+                                  else "Battery: phone ko nahi mil rahi" + ((" (%s)" % self._p63_err) if getattr(self, "_p63_err", "") else ""), 15, CYAN, halign="center",
                                   height=28))
         for title, fn in (("Noise cancellation", lambda: self.earbuds_anc()),
                           ("Earbuds ki app / settings", lambda: self.earbuds_anc()),
