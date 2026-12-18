@@ -202,7 +202,7 @@ class AppPart64:
                 pass
             if why:
                 self.heard_lbl.text = "> " + why
-            self.say("Haan ji, kya haal hai? Boliye, main sun rahi hoon.")
+            # no phone-voice greeting here: it took the mic away from Live
         except Exception:
             pass
 

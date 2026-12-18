@@ -252,18 +252,15 @@ public class AffiLive {
                 if (rec == null || out == null) startAudio();   // a reconnect keeps the same audio
                 if (!greeted) {
                     greeted = true;
-                    sendText("(The call was just switched on. Speak first, right now: say ONE short warm sentence "
-                            + "in Roman Urdu, like 'Haan ji, kya haal hai? Boliye, main sun rahi hoon.' "
-                            + "Then wait quietly for him.)");
-                    // newer Live models ignore clientContent text: if she is still silent, ask the other way
+                    // greet through realtimeInput only: a clientContent turn made Live stop hearing his voice
                     final String hi = "Say ONE short warm sentence now in Roman Urdu, like: Haan ji, kya haal hai? "
-                            + "Boliye, main sun rahi hoon.";
+                            + "Boliye, main sun rahi hoon. Then listen to him and answer whatever he says.";
                     bg.postDelayed(new Runnable() { public void run() {
                         try {
                             if (!modelSpoke && ws != null && "live".equals(st))
                                 ws.send(new JSONObject().put("realtimeInput", new JSONObject().put("text", hi)).toString());
                         } catch (Exception ignored) { }
-                    } }, 3500);
+                    } }, 600);
                 }
                 return;
             }
