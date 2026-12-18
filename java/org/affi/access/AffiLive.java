@@ -361,6 +361,12 @@ public class AffiLive {
                     if (d.getType() == android.media.AudioDeviceInfo.TYPE_BLUETOOTH_SCO
                             || d.getType() == 26 /* TYPE_BLE_HEADSET */) {
                         if (am.setCommunicationDevice(d)) {
+                            for (int w = 0; w < 30; w++) {            // up to 3 s for the earbuds mic
+                                android.media.AudioDeviceInfo cur = am.getCommunicationDevice();
+                                if (cur != null && cur.getId() == d.getId()) break;
+                                try { Thread.sleep(100); } catch (Exception ignored) { }
+                            }
+                            try { Thread.sleep(400); } catch (Exception ignored) { }
                             btOn = true;
                             micName = "earbuds";
                             for (android.media.AudioDeviceInfo i : am.getDevices(android.media.AudioManager.GET_DEVICES_INPUTS))
@@ -375,6 +381,10 @@ public class AffiLive {
                         am.setMode(android.media.AudioManager.MODE_IN_COMMUNICATION);
                         am.startBluetoothSco();
                         am.setBluetoothScoOn(true);
+                        for (int w = 0; w < 30 && !am.isBluetoothScoOn(); w++) {
+                            try { Thread.sleep(100); } catch (Exception ignored) { }
+                        }
+                        try { Thread.sleep(400); } catch (Exception ignored) { }
                         btOn = true;
                         micName = "earbuds";
                         return i;
@@ -503,7 +513,11 @@ public class AffiLive {
                         if (noiseFloor < 60) noiseFloor = 60;
                         long now = System.currentTimeMillis();
                         if (level > noiseFloor * 1.6 + 120) lastVoice = now;
-                        // (noise gate removed: every sound goes to Gemini)
+                        // tiny fixed gate (not the old filter): only when it is really quiet for
+                        // 0.4 s is pure silence sent, so Gemini knows he stopped and answers.
+                        // Any voice, even soft/far (raw >= 110), always passes.
+                        if (raw >= 110) lastVoice = now;
+                        if (now - lastVoice > 400) java.util.Arrays.fill(buf, 0, n, (byte) 0);
                         try {
                             String b64 = Base64.encodeToString(buf, 0, n, Base64.NO_WRAP);
                             JSONObject msg = new JSONObject().put("realtimeInput", new JSONObject()

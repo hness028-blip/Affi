@@ -71,6 +71,9 @@ class AppPart67:
                 if getattr(self, "_p67_mic", "") != name:
                     self._p67_mic = name
                     self.mic_state_lbl.text = "Live - %s - sun rahi hoon" % name
+                t = self.heard_lbl.text or ""
+                if t.startswith("Suna (Live)"):
+                    self.heard_lbl.text = "Suna (%s)" % name + t[len("Suna (Live)"):]
         except Exception:
             pass
         return r
