@@ -19,7 +19,9 @@ try:   # more Hindi-letter app names (Gemini often writes his Urdu in Hindi lett
         "फ़ाइल्स": "files", "चैटजीपीटी": "chatgpt", "चैट जीपीटी": "chatgpt", "क्लॉड": "claude",
         "सेटिंग्स": "settings", "कैमरे": "camera", "व्हाट्सऐप": "whatsapp", "वॉट्सऐप": "whatsapp",
         "इंस्टा": "instagram", "यूट्यूब म्यूजिक": "youtube music", "ब्रेव": "brave",
+        "ब्रू": "brave", "ब्रेव ब्राउज़र": "brave", "ब्रीव": "brave", "बरेव": "brave",
     })
+    _p26.OPEN_WORDS = tuple(_p26.OPEN_WORDS) + ("opan", "kholen", "kholein", "खोलें", "खोल", "खोलिए")
 except Exception:
     pass
 
@@ -131,7 +133,7 @@ class AppPart67:
             if name == getattr(self, "_p67_last", "") and h.startswith(getattr(self, "_p67_h0", "\x00")):
                 return
             self._p67_last, self._p67_h0 = name, h
-            if self.open_any_app(name):
+            if self._p67_open_fuzzy(name):
                 try:
                     self._live().nudge("(System: the app '%s' was opened for him just now. "
                                           "Just say in a few words that it is open.)" % name)
@@ -215,6 +217,58 @@ class AppPart67:
             pass
         from kivy.clock import Clock as _C
         _C.schedule_once(lambda dt: self.restart_listening(), 0.5)
+
+    # "brew"/"breve" -> Brave, "kroom" -> Chrome: match by sound (consonants), Hindi letters too
+    def _p67_open_fuzzy(self, name):
+        try:
+            if self.open_any_app(name):
+                return True
+        except Exception:
+            pass
+        import difflib as _dl
+        import re as _re
+        rn = roman_urdu(name)
+        if rn != name:
+            try:
+                if self.open_any_app(rn):
+                    return True
+            except Exception:
+                pass
+
+        def key(x):
+            x = _re.sub(r"[^a-z]", "", (x or "").lower())
+            x = x.replace("ph", "f").replace("ck", "k").replace("q", "k").replace("c", "k")
+            x = x.replace("w", "v").replace("z", "j").replace("x", "ks")
+            if not x:
+                return ""
+            return x[0] + _re.sub(r"[aeiouyh]", "", x[1:])
+        want = key(rn)
+        if len(want) < 2:
+            return False
+        try:
+            if not self.app_list:
+                self.app_list = self.load_apps()
+            best, score = None, 0.0
+            for label, pkg in (self.app_list or {}).items():
+                k = key(label)
+                if not k:
+                    continue
+                sc = 1.0 if k == want else _dl.SequenceMatcher(None, want, k).ratio()
+                if k.startswith(want) and len(want) >= 3:
+                    sc = max(sc, 0.9)
+                if sc > score:
+                    best, score = (label, pkg), sc
+            if best and score >= 0.8:
+                self.open_app(best[0], best[1])
+                return True
+        except Exception as e:
+            write_crash("p67 fuzzy: %s" % e)
+        try:
+            self._live().nudge("(System: he asked to open '%s' but no such app was found. Tell him "
+                               "briefly and ask him to say the app name again.)" % rn)
+        except Exception:
+            pass
+        return False
 
     def _p31_system(self):
         s = super()._p31_system()
