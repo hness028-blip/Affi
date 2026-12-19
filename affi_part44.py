@@ -39,7 +39,8 @@ DEFAULT_LINKS = [
     ("SECOND - AI server", "https://second-ai.hness028.workers.dev"),
     # ---- VIBE WORLD (voice chat app) ----
     ("VIBE WORLD - admin page", "https://voicechat.hness028.workers.dev/admin"),
-    ("VIBE WORLD - download", "https://github.com/hness028-blip/Voice-chat-app/releases/latest"),
+    ("VIBE WORLD - download page", "https://shutup.hness028.workers.dev/vibe"),
+    ("VIBE WORLD - direct APK", "https://shutup.hness028.workers.dev/vibe/apk"),
     ("VIBE WORLD - GitHub", "https://github.com/hness028-blip/Voice-chat-app"),
     # ---- SERVERS / ACCOUNTS ----
     ("SERVERS - Cloudflare dashboard", "https://dash.cloudflare.com"),
@@ -72,7 +73,7 @@ ALIASES = [
     (("agora", "اگورا", "अगोरा"), "SERVERS - Agora console"),
     (("cloudflare", "worker"), "SERVERS - Cloudflare dashboard"),
     (("voice chat github",), "VIBE WORLD - GitHub"),
-    (("voice chat download", "voice chat app"), "VIBE WORLD - download"),
+    (("voice chat download", "voice chat app"), "VIBE WORLD - download page"),
     (("github",), "SHUTUP - GitHub"),
     (("play store", "play console", "playstore"), "SERVERS - Google Play Console"),
 ]

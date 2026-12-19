@@ -368,6 +368,19 @@ export default {
         if (!env.KV) return Response.json({ blocked: false, error: "KV missing" });
         return await banRoutes(req, env, url);
       }
+      if (url.pathname === "/vibe" || url.pathname === "/vibe/") {        // VIBE WORLD: short download page
+        return new Response(`<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>VIBE WORLD</title><style>body{margin:0;font-family:system-ui;background:radial-gradient(circle at top,#7b3cff,#120824);color:#fff;
+min-height:100vh;display:flex;align-items:center;justify-content:center;text-align:center}.c{padding:28px;max-width:360px}
+h1{font-size:34px;margin:0 0 6px;background:linear-gradient(90deg,#ff4fa3,#ffd45e);-webkit-background-clip:text;color:transparent}
+a.b{display:block;margin:18px 0 8px;padding:16px;border-radius:30px;background:linear-gradient(90deg,#ff4fa3,#7b3cff);color:#fff;
+font-weight:800;font-size:18px;text-decoration:none}p{color:#ccc;font-size:14px}</style></head>
+<body><div class="c"><h1>VIBE WORLD</h1><p>Voice rooms, gifts and games</p><a class="b" href="/vibe/apk">Download VIBE WORLD</a>
+<p>After download: open the file and tap Install. If asked, allow "Install unknown apps" for your browser.</p></div></body></html>`,
+          { headers: { "content-type": "text/html; charset=utf-8" } });
+      }
+      if (url.pathname === "/vibe/apk")       // always the newest VIBE WORLD build (public repo)
+        return Response.redirect("https://github.com/hness028-blip/Voice-chat-app/releases/latest/download/VoiceChat.apk", 302);
       if (url.pathname === "/second" || url.pathname.startsWith("/second/")) return await secondRoutes(env, url);
       if (!env.GH_TOKEN) return new Response("GH_TOKEN secret missing", { status: 500 });
       const rel = await latest(env);
