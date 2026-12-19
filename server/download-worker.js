@@ -283,6 +283,61 @@ Then sign in with Google.</p></div></body></html>`;
   return new Response(html, { headers: { "content-type": "text/html; charset=utf-8" } });
 }
 
+// ---- Device / ID bans for the voice apps (Second, VIBE WORLD) - needs KV ----
+//   POST /ban/seen {app,dev,id,name,model}  -> app reports itself; answer {blocked, why}
+//   POST /ban/set  {pass,app,dev|id,on,devices}  -> owner bans/unbans a phone or an ID
+//   POST /ban/list {pass,app,id?}  -> devices of an ID, or the newest phones
+async function banRoutes(req, env, url) {
+  const j = async () => { try { return await req.json(); } catch (e) { return {}; } };
+  const b = await j();
+  const app = String(b.app || "second").replace(/[^a-z0-9]/gi, "").slice(0, 20);
+  const K = (k) => "ban:" + app + ":" + k;
+  const get = async (k) => { try { return JSON.parse(await env.KV.get(K(k)) || "null"); } catch (e) { return null; } };
+  const put = (k, v) => env.KV.put(K(k), JSON.stringify(v));
+  if (url.pathname === "/ban/seen") {
+    const dev = String(b.dev || "").slice(0, 80), id = String(b.id || "").slice(0, 20);
+    if (!dev) return Response.json({ blocked: false });
+    const d = (await get("dev:" + dev)) || { ids: [] };
+    if (id && !d.ids.includes(id)) d.ids = [id, ...d.ids].slice(0, 20);
+    d.name = String(b.name || d.name || "").slice(0, 40); d.model = String(b.model || d.model || "").slice(0, 60);
+    d.last = Date.now(); d.lastId = id;
+    await put("dev:" + dev, d);
+    if (id) {
+      const x = (await get("id:" + id)) || [];
+      if (!x.includes(dev)) await put("id:" + id, [dev, ...x].slice(0, 20));
+    }
+    const recent = (await get("recent")) || [];
+    await put("recent", [dev, ...recent.filter(v => v !== dev)].slice(0, 200));
+    if (await env.KV.get(K("bandev:" + dev))) return Response.json({ blocked: true, why: "This phone is blocked" });
+    if (id && await env.KV.get(K("banid:" + id))) return Response.json({ blocked: true, why: "This ID is blocked" });
+    return Response.json({ blocked: false });
+  }
+  if (!env.ADMIN_PASS || b.pass !== env.ADMIN_PASS) return Response.json({ ok: false, error: "Wrong owner password" }, { status: 403 });
+  if (url.pathname === "/ban/set") {
+    const on = b.on !== false;
+    const devs = [];
+    if (b.dev) devs.push(String(b.dev));
+    if (b.id) {
+      if (on) await env.KV.put(K("banid:" + b.id), "1"); else await env.KV.delete(K("banid:" + b.id));
+      if (b.devices) devs.push(...((await get("id:" + b.id)) || []));
+    }
+    for (const d of devs) { if (on) await env.KV.put(K("bandev:" + d), "1"); else await env.KV.delete(K("bandev:" + d)); }
+    return Response.json({ ok: true, devices: devs.length });
+  }
+  if (url.pathname === "/ban/list") {
+    const list = b.id ? ((await get("id:" + b.id)) || []) : ((await get("recent")) || []).slice(0, 60);
+    const out = [];
+    for (const dev of list) {
+      const d = (await get("dev:" + dev)) || {};
+      out.push({ dev, ids: d.ids || [], name: d.name || "", model: d.model || "", last: d.last || 0,
+                 blocked: !!(await env.KV.get(K("bandev:" + dev))) });
+    }
+    const idBlocked = b.id ? !!(await env.KV.get(K("banid:" + b.id))) : false;
+    return Response.json({ ok: true, devices: out, idBlocked });
+  }
+  return new Response("not found", { status: 404 });
+}
+
 export default {
   async fetch(req, env) {
     const url = new URL(req.url);
@@ -308,6 +363,10 @@ export default {
         if (env.KEY_OFF || !env.GEMINI_KEY || (id && block.includes(id)))
           return new Response("", { status: 403 });
         return new Response(env.GEMINI_KEY, { headers: { "cache-control": "no-store" } });
+      }
+      if (url.pathname.startsWith("/ban/") && req.method === "POST") {
+        if (!env.KV) return Response.json({ blocked: false, error: "KV missing" });
+        return await banRoutes(req, env, url);
       }
       if (url.pathname === "/second" || url.pathname.startsWith("/second/")) return await secondRoutes(env, url);
       if (!env.GH_TOKEN) return new Response("GH_TOKEN secret missing", { status: 500 });
