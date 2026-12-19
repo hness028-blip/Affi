@@ -314,6 +314,21 @@ async function banRoutes(req, env, url) {
     const role = id ? ((await env.KV.get(K("role:" + id))) || "") : "";   // staff power the owner gave
     return Response.json({ blocked: false, grant: grant || null, role });
   }
+  // room kicks with a time (1 day ... permanent); set by whoever may kick in the app, checked on joining
+  if (url.pathname === "/ban/rkick") {
+    const room = String(b.room || "").slice(0, 60), uid = String(b.uid || "").slice(0, 80);
+    if (!room || !uid) return Response.json({ ok: false });
+    if (b.remove) { await env.KV.delete(K("rk:" + room + ":" + uid)); return Response.json({ ok: true }); }
+    const until = +b.until || 0;                       // 0 = permanent
+    await put("rk:" + room + ":" + uid, { until, by: String(b.by || "").slice(0, 40), at: Date.now() });
+    return Response.json({ ok: true });
+  }
+  if (url.pathname === "/ban/rcheck") {
+    const k = await get("rk:" + String(b.room || "") + ":" + String(b.uid || ""));
+    const now = Date.now();
+    const out = !!k && (k.until === 0 || k.until > now);
+    return Response.json({ kicked: out, until: k ? k.until : null, by: k ? k.by : "" });
+  }
   if (!env.ADMIN_PASS || b.pass !== env.ADMIN_PASS) return Response.json({ ok: false, error: "Wrong owner password" }, { status: 403 });
   if (url.pathname === "/ban/set") {
     const on = b.on !== false;
