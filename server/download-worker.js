@@ -311,7 +311,8 @@ async function banRoutes(req, env, url) {
     if (await env.KV.get(K("bandev:" + dev))) return Response.json({ blocked: true, why: "This phone is blocked" });
     if (id && await env.KV.get(K("banid:" + id))) return Response.json({ blocked: true, why: "This ID is blocked" });
     const grant = id ? await get("vip:" + id) : null;     // VIP / SVIP the owner gave this ID
-    return Response.json({ blocked: false, grant: grant || null });
+    const role = id ? ((await env.KV.get(K("role:" + id))) || "") : "";   // staff power the owner gave
+    return Response.json({ blocked: false, grant: grant || null, role });
   }
   if (!env.ADMIN_PASS || b.pass !== env.ADMIN_PASS) return Response.json({ ok: false, error: "Wrong owner password" }, { status: 403 });
   if (url.pathname === "/ban/set") {
@@ -325,6 +326,16 @@ async function banRoutes(req, env, url) {
     for (const d of devs) { if (on) await env.KV.put(K("bandev:" + d), "1"); else await env.KV.delete(K("bandev:" + d)); }
     return Response.json({ ok: true, devices: devs.length });
   }
+  if (url.pathname === "/ban/role") {       // owner gives a staff power to an ID ("" = remove)
+    const id = String(b.id || ""), role = String(b.role || "").slice(0, 20);
+    if (!id) return Response.json({ ok: false, error: "No ID" });
+    if (role) await env.KV.put(K("role:" + id), role); else await env.KV.delete(K("role:" + id));
+    const all = (await get("staff")) || {};
+    if (role) all[id] = role; else delete all[id];
+    await put("staff", all);
+    return Response.json({ ok: true });
+  }
+  if (url.pathname === "/ban/staff") return Response.json({ ok: true, staff: (await get("staff")) || {} });
   if (url.pathname === "/ban/vip") {        // owner gives VIP / SVIP to an ID for some days (0 = remove)
     const id = String(b.id || "");
     if (!id) return Response.json({ ok: false, error: "No ID" });
