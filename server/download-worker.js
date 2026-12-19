@@ -89,8 +89,12 @@ async function permFor(env, id, info) {
   const cfg = env.KV ? JSON.parse((await env.KV.get("cfg")) || "{}") : {};
   let u = await getUser(env, id);
   if (!u) u = { plan: cfg.defaultPlan || "Full", first: new Date().toISOString() };
-  Object.assign(u, info, { last: new Date().toISOString() });
-  if (env.KV && id) await env.KV.put("u:" + id, JSON.stringify(u));
+  // Free KV allows only 1000 writes+lists a day: write only when something changed or 30 min passed
+  const changed = !u.last || Object.keys(info).some(k => (info[k] || "") !== (u[k] || ""))
+                  || Date.now() - Date.parse(u.last) > 1800000;
+  Object.assign(u, info);
+  if (changed) { u.last = new Date().toISOString();
+    if (env.KV && id) await env.KV.put("u:" + id, JSON.stringify(u)).catch(() => {}); }
   const p = PLANS[u.plan] || PLANS.Full;
   const features = u.features || p.features;
   return {
@@ -249,7 +253,8 @@ export default {
     try {
       if (env.KV) { const sr = await siteRoutes(req, env, url); if (sr) return sr; }
       if (url.pathname === "/panel") return new Response(PANEL, { headers: { "content-type": "text/html; charset=utf-8" } });
-      if (url.pathname === "/panel/api" && req.method === "POST") return panelApi(req, env);
+      if (url.pathname === "/panel/api" && req.method === "POST") { try { return await panelApi(req, env); }
+        catch (e) { return Response.json({ cfg: {}, users: [], error: "server: " + e.message }); } }
       if (url.pathname === "/perm") {
         const q = url.searchParams;
         const p = await permFor(env, q.get("id") || "", { name: q.get("name") || "", phone: q.get("phone") || "",
