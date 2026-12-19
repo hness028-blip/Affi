@@ -91,14 +91,14 @@ class SRow(ButtonBehavior, Card):
 
     def __init__(self, title, value_fn, toggle=False, **kw):
         super().__init__(radius=16, orientation="horizontal", size_hint_y=None,
-                         height=dp(62), padding=(dp(14), dp(6)), spacing=dp(8), **kw)
+                         height=dp(48), padding=(dp(12), dp(4)), spacing=dp(6), **kw)
         self.value_fn, self.toggle = value_fn, toggle
         left = BoxLayout(orientation="vertical")
-        left.add_widget(make_label(title, 15, TEXT, bold=True))
-        self.sub = make_label("", 12, MUTED)
+        left.add_widget(make_label(title, 13, TEXT, bold=True))
+        self.sub = make_label("", 10.5, MUTED)
         left.add_widget(self.sub)
         self.add_widget(left)
-        self.val_lbl = make_label("", 14, CYAN, bold=True, halign="right",
+        self.val_lbl = make_label("", 12, CYAN, bold=True, halign="right",
                                 size_hint_x=None, width=dp(70))
         self.val_lbl.size_hint_x = None
         self.val_lbl.width = dp(70)
@@ -124,7 +124,7 @@ class SRow(ButtonBehavior, Card):
 
 
 def _head(text):
-    return make_label(text, 13, CYAN, bold=True, height=30)
+    return make_label(text, 11, CYAN, bold=True, height=24)
 
 
 class AppPart33:
@@ -136,14 +136,14 @@ class AppPart33:
                           background="", auto_dismiss=True)
         box = Card(orientation="vertical", radius=22, fill=SHEET,
                    padding=(dp(14), dp(12)), spacing=dp(8))
-        head = BoxLayout(size_hint_y=None, height=dp(44))
-        head.add_widget(make_label("Settings", 22, TEXT, bold=True))
-        close = PillButton("Close", size_hint_x=None, width=dp(90))
+        head = BoxLayout(size_hint_y=None, height=dp(38))
+        head.add_widget(make_label("Settings", 18, TEXT, bold=True))
+        close = PillButton("Close", size_hint_x=None, width=dp(72))
         close.bind(on_release=lambda *a: sheet.dismiss())
         head.add_widget(close)
         box.add_widget(head)
         sv = ScrollView()
-        body = GridLayout(cols=1, spacing=dp(8), size_hint_y=None, padding=(0, dp(4), 0, dp(20)))
+        body = GridLayout(cols=1, spacing=dp(6), size_hint_y=None, padding=(0, dp(4), 0, dp(20)))
         body.bind(minimum_height=body.setter("height"))
         rows = []
 
