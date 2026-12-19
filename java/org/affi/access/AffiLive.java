@@ -48,6 +48,17 @@ public class AffiLive {
     // she talks first when the call starts, and fills silences herself
     private static volatile boolean greetPending = false;
     private static volatile long lastHim = 0, lastHer = 0, lastNudge = 0;
+    // "bas karo" / "stop": her voice stops at once and the rest of that answer is thrown away
+    private static volatile long hushUntil = 0;
+    private static final String[] STOP_W = {"bas karo", "bas kar", "bas bas", "ruk jao", "ruko", "chup karo", "chup ho",
+            "stop", "बस करो", "बस कर", "बस बस", "रुक जाओ", "रुको", "चुप करो", "चुप हो", "स्टॉप",
+            "بس کرو", "بس کر", "بس بس", "رک جاؤ", "رکو", "چپ کرو", "چپ ہو", "سٹاپ", "اسٹاپ"};
+
+    private static boolean isStop(String t) {
+        String l = t.toLowerCase(java.util.Locale.ROOT).trim();
+        for (String w : STOP_W) if (l.contains(w)) return true;
+        return false;
+    }
     private static volatile int nudges = 0;
     public static volatile boolean chatty = true;
     public static void setChatty(boolean on) { chatty = on; }
@@ -241,7 +252,9 @@ public class AffiLive {
     private static final String[] UP_W = {"scroll up", "upar scroll", "scroll upar", "upar karo", "ऊपर करो",
             "ऊपर स्क्रॉल", "स्क्रॉल ऊपर", "اوپر کرو", "سکرول اوپر"};
     private static final String[] HOME_W = {"home screen", "होम स्क्रीन", "home pe", "होम पे", "band karo app",
-            "app band", "ऐप बंद", "बंद करो"};
+            "app band", "ऐप बंद", "बंद करो",
+            "home par", "होम पर", "ہوم سکرین", "ہوم اسکرین", "ہوم پہ", "ہوم پر", "go home", "home jao", "होम जाओ",
+            "ہوم جاؤ", "होम स्क्रीन"};
 
     // Hindi letters -> Roman Urdu ("इंग्लिश" -> "inglish", "स्टोरी" -> "stori"); other text unchanged
     private static final java.util.Map<Character, String> CONS = new java.util.HashMap<Character, String>();
@@ -798,6 +811,13 @@ public class AffiLive {
                 if (out != null) { try { out.pause(); out.flush(); out.play(); } catch (Exception ignored) { } }
             }
             JSONObject it = sc.optJSONObject("inputTranscription");
+            if (it != null && isStop(it.optString("text"))) {
+                // he said stop: cut her voice now and drop the rest of this answer
+                hushUntil = System.currentTimeMillis() + 6000;
+                playQ.clear();
+                if (out != null) { try { out.pause(); out.flush(); out.play(); } catch (Exception ignored) { } }
+            }
+            if (sc.optBoolean("turnComplete") && hushUntil > 0) hushUntil = Math.min(hushUntil, System.currentTimeMillis() + 300);
             if (it != null) { String ht = clean(it.optString("text")); if (ht.trim().length() > 0) { lastHim = System.currentTimeMillis(); nudges = 0; heardPiece(ht); } synchronized (AffiLive.class) { heard.append(ht); } }
             JSONObject ot = sc.optJSONObject("outputTranscription");
             if (ot != null) synchronized (AffiLive.class) { said.append(clean(ot.optString("text"))); }
@@ -808,6 +828,7 @@ public class AffiLive {
                     JSONObject d = parts.getJSONObject(i).optJSONObject("inlineData");
                     if (d != null) {
                         // never write on the network thread: the player thread plays it
+                        if (System.currentTimeMillis() < hushUntil) continue;   // he said "bas karo"
                         playQ.offer(Base64.decode(d.optString("data"), Base64.DEFAULT));
                         lastTalk = System.currentTimeMillis();
                         lastHer = lastTalk;
