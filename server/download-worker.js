@@ -331,18 +331,19 @@ async function vibeLogin(req, env, url) {
     if (!u || !u.localId) return Response.json({ ok: false, error: "login not valid" });
     const key = "vacct:" + u.localId;
     let vuid = await env.KV.get(key);
-    if (!vuid) { vuid = String(b.vuid || "").replace(/\D/g, "").slice(0, 12); if (vuid) await env.KV.put(key, vuid); }
+    if (!vuid) { vuid = String(b.vuid || "").replace(/\D/g, "").slice(0, 12); if (vuid) await env.KV.put(key, vuid).catch(() => {}); }
     const name = (u.displayName || "").slice(0, 30);
-    await env.KV.put("vlog:" + b.c, JSON.stringify({ uid: vuid || "", name, acct: u.localId, how: u.phoneNumber ? "phone" : "google" }),
-                     { expirationTtl: 900 });
+    const val = JSON.stringify({ uid: vuid || "", name, acct: u.localId, how: u.phoneNumber ? "phone" : "google" });
+    try { await env.KV.put("vlog:" + b.c, val, { expirationTtl: 900 }); }
+    catch (e) { return Response.json({ ok: false, error: "server storage full for today (KV limit) - try again later" }); }
     return Response.json({ ok: true });
   }
   if (p === "/vibe/login/get") {
     const c = url.searchParams.get("c") || "";
     if (!okCode(c) || !env.KV) return Response.json({ ok: false });
-    const v = await env.KV.get("vlog:" + c);
+    const v = await env.KV.get("vlog:" + c).catch(() => null);
     if (!v) return Response.json({ ok: false, wait: true }, { headers: { "cache-control": "no-store" } });
-    await env.KV.delete("vlog:" + c);
+    await env.KV.delete("vlog:" + c).catch(() => {});
     return Response.json(Object.assign({ ok: true }, JSON.parse(v)), { headers: { "cache-control": "no-store" } });
   }
   return null;
@@ -403,17 +404,23 @@ async function banRoutes(req, env, url) {
   if (url.pathname === "/ban/seen") {
     const dev = String(b.dev || "").slice(0, 80), id = String(b.id || "").slice(0, 20);
     if (!dev) return Response.json({ blocked: false });
+    // free KV allows only ~1000 writes a day: write only when something changed or every 6 hours
     const d = (await get("dev:" + dev)) || { ids: [] };
+    const before = JSON.stringify([d.ids, d.name, d.model, d.lastId]);
     if (id && !d.ids.includes(id)) d.ids = [id, ...d.ids].slice(0, 20);
     d.name = String(b.name || d.name || "").slice(0, 40); d.model = String(b.model || d.model || "").slice(0, 60);
-    d.last = Date.now(); d.lastId = id;
-    await put("dev:" + dev, d);
-    if (id) {
-      const x = (await get("id:" + id)) || [];
-      if (!x.includes(dev)) await put("id:" + id, [dev, ...x].slice(0, 20));
+    d.lastId = id;
+    const changed = before !== JSON.stringify([d.ids, d.name, d.model, d.lastId]);
+    if (changed || Date.now() - (d.last || 0) > 6 * 3600 * 1000) {
+      d.last = Date.now();
+      await put("dev:" + dev, d).catch(() => {});
+      const recent = (await get("recent")) || [];
+      if (recent[0] !== dev) await put("recent", [dev, ...recent.filter(v => v !== dev)].slice(0, 200)).catch(() => {});
     }
-    const recent = (await get("recent")) || [];
-    await put("recent", [dev, ...recent.filter(v => v !== dev)].slice(0, 200));
+    if (id && changed) {
+      const x = (await get("id:" + id)) || [];
+      if (!x.includes(dev)) await put("id:" + id, [dev, ...x].slice(0, 20)).catch(() => {});
+    }
     if (await env.KV.get(K("bandev:" + dev))) return Response.json({ blocked: true, why: "This phone is blocked" });
     if (id && await env.KV.get(K("banid:" + id))) return Response.json({ blocked: true, why: "This ID is blocked" });
     const grant = id ? await get("vip:" + id) : null;     // VIP / SVIP the owner gave this ID
@@ -421,7 +428,7 @@ async function banRoutes(req, env, url) {
     let gold = 0;                                          // gold the owner / a reseller sent; handed over once
     if (id) {
       gold = +((await env.KV.get(K("gold:" + id))) || 0);
-      if (gold !== 0) await env.KV.delete(K("gold:" + id));
+      if (gold !== 0) await env.KV.delete(K("gold:" + id)).catch(() => {});
     }
     return Response.json({ blocked: false, grant: grant || null, role, gold });
   }
@@ -575,7 +582,10 @@ export default {
         if (!env.KV) return Response.json({ blocked: false, error: "KV missing" });
         return await banRoutes(req, env, url);
       }
-      if (url.pathname.startsWith("/vibe/login")) { const vl = await vibeLogin(req, env, url); if (vl) return vl; }
+      if (url.pathname.startsWith("/vibe/login")) {
+        try { const vl = await vibeLogin(req, env, url); if (vl) return vl; }
+        catch (e) { return Response.json({ ok: false, error: "login server: " + e.message }); }
+      }
       if (url.pathname === "/vibe" || url.pathname === "/vibe/") {        // VIBE WORLD: short download page
         return new Response(`<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>VIBE WORLD</title><style>body{margin:0;font-family:system-ui;background:radial-gradient(circle at top,#7b3cff,#120824);color:#fff;
