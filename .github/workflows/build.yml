@@ -3,6 +3,9 @@ name: Build APK
 on:
   push:
     branches: [ main, master ]
+    paths-ignore:            # server (worker) changes for Second / VIBE do not need a new ShutUp app
+      - 'server/**'
+      - '.github/workflows/deploy-worker.yml'
   workflow_dispatch:
 
 jobs:
