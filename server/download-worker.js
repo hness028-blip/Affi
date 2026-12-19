@@ -312,7 +312,21 @@ async function banRoutes(req, env, url) {
     if (id && await env.KV.get(K("banid:" + id))) return Response.json({ blocked: true, why: "This ID is blocked" });
     const grant = id ? await get("vip:" + id) : null;     // VIP / SVIP the owner gave this ID
     const role = id ? ((await env.KV.get(K("role:" + id))) || "") : "";   // staff power the owner gave
-    return Response.json({ blocked: false, grant: grant || null, role });
+    let gold = 0;                                          // gold the owner / a reseller sent; handed over once
+    if (id) {
+      gold = +((await env.KV.get(K("gold:" + id))) || 0);
+      if (gold > 0) await env.KV.delete(K("gold:" + id));
+    }
+    return Response.json({ blocked: false, grant: grant || null, role, gold });
+  }
+  // a user asks to become a host; the owner sees the list in the Owner Panel
+  if (url.pathname === "/ban/hostapply") {
+    const id = String(b.id || "").slice(0, 20);
+    if (!id) return Response.json({ ok: false });
+    const all = (await get("hostreq")) || [];
+    const row = { id, name: String(b.name || "").slice(0, 40), note: String(b.note || "").slice(0, 200), at: Date.now() };
+    await put("hostreq", [row, ...all.filter(r => r.id !== id)].slice(0, 300));
+    return Response.json({ ok: true });
   }
   // room kicks with a time (1 day ... permanent); set by whoever may kick in the app, checked on joining
   if (url.pathname === "/ban/rkick") {
@@ -349,6 +363,19 @@ async function banRoutes(req, env, url) {
     if (role) all[id] = role; else delete all[id];
     await put("staff", all);
     return Response.json({ ok: true });
+  }
+  if (url.pathname === "/ban/hostlist") {
+    if (b.done) { const all = (await get("hostreq")) || []; await put("hostreq", all.filter(r => r.id !== String(b.done))); }
+    return Response.json({ ok: true, list: (await get("hostreq")) || [] });
+  }
+  if (url.pathname === "/ban/gold") {       // owner sends gold to an ID; the app picks it up on its next check
+    const id = String(b.id || ""), n = Math.max(0, Math.min(1e9, Math.floor(+b.gold || 0)));
+    if (!id || !n) return Response.json({ ok: false, error: "ID and gold needed" });
+    const cur = +((await env.KV.get(K("gold:" + id))) || 0);
+    await env.KV.put(K("gold:" + id), String(cur + n));
+    const log = (await get("goldlog")) || [];
+    await put("goldlog", [{ id, n, at: Date.now() }, ...log].slice(0, 300));
+    return Response.json({ ok: true, pending: cur + n });
   }
   if (url.pathname === "/ban/staff") return Response.json({ ok: true, staff: (await get("staff")) || {} });
   if (url.pathname === "/ban/vip") {        // owner gives VIP / SVIP to an ID for some days (0 = remove)
