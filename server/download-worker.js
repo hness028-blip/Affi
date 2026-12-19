@@ -17,10 +17,10 @@
 const REPO = "hness028-blip/affi";
 const APK_NAME = "AFFI.apk";
 
-async function gh(env, path, accept) {
+async function gh(env, path, accept, token) {
   return fetch("https://api.github.com" + path, {
     headers: {
-      "Authorization": "Bearer " + env.GH_TOKEN,
+      "Authorization": "Bearer " + (token || env.GH_TOKEN),
       "Accept": accept || "application/vnd.github+json",
       "User-Agent": "shutup-download",
       "X-GitHub-Api-Version": "2022-11-28",
@@ -29,16 +29,16 @@ async function gh(env, path, accept) {
   });
 }
 
-async function latest(env) {
-  const r = await gh(env, "/repos/" + REPO + "/releases/latest");
+async function latest(env, repo, token) {
+  const r = await gh(env, "/repos/" + (repo || REPO) + "/releases/latest", null, token);
   if (!r.ok) throw new Error("GitHub " + r.status);
   return r.json();
 }
 
-async function asset(env, rel, name) {
+async function asset(env, rel, name, repo, token) {
   const a = (rel.assets || []).find(x => x.name === name);
   if (!a) throw new Error(name + " not found");
-  const r = await gh(env, "/repos/" + REPO + "/releases/assets/" + a.id, "application/octet-stream");
+  const r = await gh(env, "/repos/" + (repo || REPO) + "/releases/assets/" + a.id, "application/octet-stream", token);
   const loc = r.headers.get("location");
   return loc ? fetch(loc) : r;          // GitHub sends us to the file; fetch it without the token
 }
@@ -247,6 +247,42 @@ async function siteRoutes(req, env, url) {
   return null;
 }
 
+// ---- Second (voice + live app): its repo is private too, same idea ----
+//   /second          -> download page,  /second/apk -> newest APK (most phones),
+//   /second/old      -> APK for old 32-bit phones,  /second/version -> newest build number
+// Token: secret SECOND_TOKEN (fine-grained, repo Second-, Contents: Read). Falls back to GH_TOKEN.
+const SECOND_REPO = "hness028-blip/Second-";
+async function secondRoutes(env, url) {
+  const tok = env.SECOND_TOKEN || env.GH_TOKEN;
+  if (!tok) return new Response("SECOND_TOKEN secret missing", { status: 500 });
+  const rel = await latest(env, SECOND_REPO, tok);
+  const build = (rel.tag_name || "").replace(/\D/g, "") || "0";
+  if (url.pathname === "/second/version") return new Response(build, { headers: { "cache-control": "no-store" } });
+  if (url.pathname === "/second/apk" || url.pathname === "/second/old") {
+    const old = url.pathname === "/second/old";
+    const names = (rel.assets || []).map(a => a.name);
+    const name = old && names.includes("Second-old-phones.apk") ? "Second-old-phones.apk" : "Second.apk";
+    const r = await asset(env, rel, name, SECOND_REPO, tok);
+    return new Response(r.body, { headers: {
+      "content-type": "application/vnd.android.package-archive",
+      "content-disposition": 'attachment; filename="Second-build-' + build + (old ? "-old" : "") + '.apk"',
+      "cache-control": "no-store" } });
+  }
+  const sizeOf = n => { const a = (rel.assets || []).find(x => x.name === n); return a ? Math.round(a.size / 1048576) + " MB" : ""; };
+  const html = `<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Second - Voice & Live</title><style>body{margin:0;font-family:system-ui;background:radial-gradient(circle at top,#5b2a86,#0b0a12);color:#fff;
+min-height:100vh;display:flex;align-items:center;justify-content:center;text-align:center}.c{padding:28px;max-width:360px}
+h1{font-size:34px;margin:0 0 6px;background:linear-gradient(90deg,#ffd45e,#ff4fa3);-webkit-background-clip:text;color:transparent}
+a.b{display:block;margin:18px 0 8px;padding:16px;border-radius:30px;background:linear-gradient(90deg,#ff4fa3,#7b3cff);color:#fff;
+font-weight:800;font-size:18px;text-decoration:none}a.s{color:#bbb;font-size:13px}p{color:#ccc;font-size:14px}</style></head>
+<body><div class="c"><h1>Second</h1><p>Voice rooms, live video, gifts and games</p>
+<a class="b" href="/second/apk">Download Second</a><p>Build ${build} &middot; ${sizeOf("Second.apk")}</p>
+<a class="s" href="/second/old">Old phone? Download this one</a>
+<p style="margin-top:22px">After download: open the file and tap Install. If asked, allow "Install unknown apps" for your browser.
+Then sign in with Google.</p></div></body></html>`;
+  return new Response(html, { headers: { "content-type": "text/html; charset=utf-8" } });
+}
+
 export default {
   async fetch(req, env) {
     const url = new URL(req.url);
@@ -273,6 +309,7 @@ export default {
           return new Response("", { status: 403 });
         return new Response(env.GEMINI_KEY, { headers: { "cache-control": "no-store" } });
       }
+      if (url.pathname === "/second" || url.pathname.startsWith("/second/")) return await secondRoutes(env, url);
       if (!env.GH_TOKEN) return new Response("GH_TOKEN secret missing", { status: 500 });
       const rel = await latest(env);
       const build = (rel.tag_name || "").replace(/\D/g, "") || "0";
