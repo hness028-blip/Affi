@@ -310,7 +310,8 @@ async function banRoutes(req, env, url) {
     await put("recent", [dev, ...recent.filter(v => v !== dev)].slice(0, 200));
     if (await env.KV.get(K("bandev:" + dev))) return Response.json({ blocked: true, why: "This phone is blocked" });
     if (id && await env.KV.get(K("banid:" + id))) return Response.json({ blocked: true, why: "This ID is blocked" });
-    return Response.json({ blocked: false });
+    const grant = id ? await get("vip:" + id) : null;     // VIP / SVIP the owner gave this ID
+    return Response.json({ blocked: false, grant: grant || null });
   }
   if (!env.ADMIN_PASS || b.pass !== env.ADMIN_PASS) return Response.json({ ok: false, error: "Wrong owner password" }, { status: 403 });
   if (url.pathname === "/ban/set") {
@@ -323,6 +324,16 @@ async function banRoutes(req, env, url) {
     }
     for (const d of devs) { if (on) await env.KV.put(K("bandev:" + d), "1"); else await env.KV.delete(K("bandev:" + d)); }
     return Response.json({ ok: true, devices: devs.length });
+  }
+  if (url.pathname === "/ban/vip") {        // owner gives VIP / SVIP to an ID for some days (0 = remove)
+    const id = String(b.id || "");
+    if (!id) return Response.json({ ok: false, error: "No ID" });
+    const vip = Math.max(0, Math.min(8, +b.vip || 0)), svip = Math.max(0, Math.min(8, +b.svip || 0));
+    const days = Math.max(1, Math.min(3650, +b.days || 30));
+    if (!vip && !svip) { await env.KV.delete(K("vip:" + id)); return Response.json({ ok: true, removed: true }); }
+    const until = Math.floor(Date.now() / 1000) + days * 86400;
+    await put("vip:" + id, { vip, svip, until, at: Date.now() });
+    return Response.json({ ok: true, until });
   }
   if (url.pathname === "/ban/list") {
     const list = b.id ? ((await get("id:" + b.id)) || []) : ((await get("recent")) || []).slice(0, 60);
