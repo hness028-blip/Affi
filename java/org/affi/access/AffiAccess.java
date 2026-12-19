@@ -272,9 +272,13 @@ public class AffiAccess extends AccessibilityService {
             } else if (s.equals("termpaste")) {
                 lastResult = termPaste() ? "ok" : "no terminal";
             } else if (s.equals("scrolldown")) {
-                scroll(true);
+                if (!swipe(0.5f, 0.75f, 0.5f, 0.28f)) scroll(true);
             } else if (s.equals("scrollup")) {
-                scroll(false);
+                if (!swipe(0.5f, 0.28f, 0.5f, 0.75f)) scroll(false);
+            } else if (s.equals("swipeleft")) {
+                swipe(0.85f, 0.5f, 0.15f, 0.5f);
+            } else if (s.equals("swiperight")) {
+                swipe(0.15f, 0.5f, 0.85f, 0.5f);
             }
         } catch (Exception e) {
             lastResult = "error: " + e.getMessage();
@@ -399,6 +403,23 @@ public class AffiAccess extends AccessibilityService {
         // no Enter key: try a Send / Search / Go button instead
         for (String w : new String[]{"Send", "Search", "Go", "Enter", "OK"}) {
             if (clickText(w)) return;
+        }
+    }
+
+    /** A finger swipe on the screen (fractions of the screen size). Needs canPerformGestures. */
+    private boolean swipe(float x1, float y1, float x2, float y2) {
+        if (Build.VERSION.SDK_INT < 24) return false;
+        try {
+            android.util.DisplayMetrics dm = getResources().getDisplayMetrics();
+            android.graphics.Path path = new android.graphics.Path();
+            path.moveTo(x1 * dm.widthPixels, y1 * dm.heightPixels);
+            path.lineTo(x2 * dm.widthPixels, y2 * dm.heightPixels);
+            android.accessibilityservice.GestureDescription g = new android.accessibilityservice.GestureDescription.Builder()
+                    .addStroke(new android.accessibilityservice.GestureDescription.StrokeDescription(path, 0, 280))
+                    .build();
+            return dispatchGesture(g, null, null);
+        } catch (Exception e) {
+            return false;
         }
     }
 

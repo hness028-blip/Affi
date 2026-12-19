@@ -229,6 +229,17 @@ public class AffiLive {
             "खोलें", "खोलिए", "chalu", "चालू", "کھولو", "کھول", "اوپن", "کھولیں", "chalao", "chala", "chalaiye",
             "चलाओ", "चला", "चलाइए", "چلاؤ", "چلاو", "چلا", "launch", "लॉन्च", "لانچ", "kholna", "खोलना", "کھولنا"};
     private static final String[] BACK_W = {"wapas jao", "वापस जाओ", "back karo", "बैक", "go back", "peeche"};
+    // gestures by voice: notification panel, swipe left/right, scroll down/up
+    private static final String[] NOTIF_W = {"notification", "नोटिफिकेशन", "नोटिफ़िकेशन", "نوٹیفکیشن", "نوٹیفیکیشن",
+            "panel neeche", "पैनल नीचे", "پینل نیچے"};
+    private static final String[] LEFT_W = {"swipe left", "left swipe", "left karo", "लेफ्ट करो", "लेफ्ट स्वाइप",
+            "स्वाइप लेफ्ट", "لیفٹ کرو", "لیفٹ سوائپ", "baen karo", "बाएं करो"};
+    private static final String[] RIGHT_W = {"swipe right", "right swipe", "right karo", "राइट करो", "राइट स्वाइप",
+            "स्वाइप राइट", "رائٹ کرو", "رائٹ سوائپ", "daen karo", "दाएं करो"};
+    private static final String[] DOWN_W = {"scroll down", "scroll karo", "neeche scroll", "scroll neeche", "neeche karo",
+            "नीचे करो", "नीचे स्क्रॉल", "स्क्रॉल करो", "स्क्रॉल नीचे", "نیچے کرو", "سکرول کرو", "سکرول نیچے", "aage karo"};
+    private static final String[] UP_W = {"scroll up", "upar scroll", "scroll upar", "upar karo", "ऊपर करो",
+            "ऊपर स्क्रॉल", "स्क्रॉल ऊपर", "اوپر کرو", "سکرول اوپر"};
     private static final String[] HOME_W = {"home screen", "होम स्क्रीन", "home pe", "होम पे", "band karo app",
             "app band", "ऐप बंद", "बंद करो"};
 
@@ -430,6 +441,18 @@ public class AffiLive {
                     sendNudge("(System: ShutUp saved this to his memories: '" + fact
                         + "'. Tell him in a few words that you will remember it.)");
                 }
+                return;
+            }
+        }
+        // --- gestures: notification panel, swipe left / right, scroll down / up
+        String[][] gw = {NOTIF_W, LEFT_W, RIGHT_W, UP_W, DOWN_W};
+        final String[] gcmd = {"notifications", "swipeleft", "swiperight", "scrollup", "scrolldown"};
+        String[] gsay = {"opened the notification panel", "swiped left", "swiped right", "scrolled up", "scrolled down"};
+        for (int gi = 0; gi < gw.length; gi++) {
+            for (String w : gw[gi]) if (low.contains(w)) {
+                final String c = gcmd[gi];
+                bg.post(new Runnable() { public void run() { AffiAccess.run(c); } });
+                sendNudge("(System: ShutUp " + gsay[gi] + " for him. Just say 'theek hai'.)");
                 return;
             }
         }
