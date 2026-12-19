@@ -359,6 +359,11 @@ async function secondRoutes(env, url) {
   const rel = await latest(env, SECOND_REPO, tok);
   const build = (rel.tag_name || "").replace(/\D/g, "") || "0";
   if (url.pathname === "/second/version") return new Response(build, { headers: { "cache-control": "no-store" } });
+  // newest build + how many minutes ago it was published (apps wait a little so a burst of builds is one update)
+  if (url.pathname === "/second/version2") {
+    const age = Math.floor((Date.now() - Date.parse(rel.published_at || rel.created_at || 0)) / 60000);
+    return Response.json({ build: +build || 0, age }, { headers: { "cache-control": "no-store" } });
+  }
   if (url.pathname === "/second/apk" || url.pathname === "/second/old") {
     const old = url.pathname === "/second/old";
     const names = (rel.assets || []).map(a => a.name);
