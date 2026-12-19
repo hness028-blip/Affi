@@ -271,6 +271,83 @@ async function siteRoutes(req, env, url) {
   return null;
 }
 
+// ---- VIBE WORLD login (Google or phone number) through the same Firebase project as Second ----
+//   /vibe/login?c=CODE   page: Google button + phone OTP (Firebase web)
+//   POST /vibe/login/done {c, idToken, vuid}  server checks the token with Firebase, links the account
+//   /vibe/login/get?c=CODE   the app picks up {uid, name} once (then it is deleted)
+// Needs: shutup.hness028.workers.dev in Firebase > Authentication > Settings > Authorized domains.
+const FB = { apiKey: "AIzaSyCeH-8ieLWai0EPxoS_K6TAjg3WWSUZ3Tc", authDomain: "second-641ea.firebaseapp.com",
+             projectId: "second-641ea" };
+const VLOGIN_HTML = (code) => `<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>VIBE WORLD login</title><style>
+body{margin:0;font-family:system-ui;background:linear-gradient(160deg,#ff9a3c,#ff5e3a 45%,#7a1f0e);color:#fff;min-height:100vh;
+display:flex;align-items:center;justify-content:center}.c{width:88%;max-width:380px;text-align:center}
+h1{font-size:34px;margin:0 0 4px}p{opacity:.85;margin:0 0 22px}
+button,input{width:100%;box-sizing:border-box;border:0;border-radius:28px;padding:15px;font-size:17px;margin:7px 0}
+button{font-weight:800;cursor:pointer}.g{background:#fff;color:#333}.p{background:#2b1408;color:#ffd27a}
+input{background:#fff3e6;color:#222;text-align:center}#msg{min-height:22px;margin-top:10px;font-weight:700}
+.hid{display:none}</style></head><body><div class="c">
+<h1>VIBE WORLD</h1><p>Login to keep your ID on every phone</p>
+<button class="g" id="gbtn">Continue with Google</button>
+<div style="margin:14px 0;opacity:.8">or with your phone number</div>
+<input id="ph" type="tel" placeholder="+92 300 1234567"><div id="rc"></div>
+<button class="p" id="sbtn">Send code</button>
+<div id="otp" class="hid"><input id="code" type="number" placeholder="6-digit code"><button class="p" id="vbtn">Verify</button></div>
+<div id="msg"></div></div>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
+<script>
+const C=${JSON.stringify(code)};const VU=new URLSearchParams(location.search).get("u")||"";
+firebase.initializeApp(${JSON.stringify(FB)});const auth=firebase.auth();
+const msg=t=>document.getElementById("msg").textContent=t;
+async function done(user){msg("Linking your ID...");const t=await user.getIdToken();
+ const r=await fetch("/vibe/login/done",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({c:C,idToken:t,vuid:VU})});
+ const j=await r.json();msg(j.ok?"Done! Go back to VIBE WORLD.":"Error: "+(j.error||"try again"));}
+document.getElementById("gbtn").onclick=async()=>{try{const r=await auth.signInWithPopup(new firebase.auth.GoogleAuthProvider());await done(r.user);}
+ catch(e){msg(e.message)}};
+let conf=null;window.rv=new firebase.auth.RecaptchaVerifier("rc",{size:"invisible"});
+document.getElementById("sbtn").onclick=async()=>{try{conf=await auth.signInWithPhoneNumber(document.getElementById("ph").value.trim(),window.rv);
+ document.getElementById("otp").classList.remove("hid");msg("Code sent");}catch(e){msg(e.message)}};
+document.getElementById("vbtn").onclick=async()=>{try{const r=await conf.confirm(document.getElementById("code").value.trim());await done(r.user);}
+ catch(e){msg(e.message)}};
+</script></body></html>`;
+
+async function vibeLogin(req, env, url) {
+  const p = url.pathname;
+  const okCode = c => /^[A-Za-z0-9]{8,40}$/.test(c || "");
+  if (p === "/vibe/login") {
+    const c = url.searchParams.get("c") || "";
+    if (!okCode(c)) return new Response("bad code", { status: 400 });
+    return new Response(VLOGIN_HTML(c), { headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-store" } });
+  }
+  if (p === "/vibe/login/done" && req.method === "POST") {
+    if (!env.KV) return Response.json({ ok: false, error: "KV missing" });
+    const b = await req.json().catch(() => ({}));
+    if (!okCode(b.c) || !b.idToken) return Response.json({ ok: false, error: "bad request" });
+    const r = await fetch("https://identitytoolkit.googleapis.com/v1/accounts:lookup?key=" + FB.apiKey, {
+      method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ idToken: b.idToken }) });
+    const j = await r.json().catch(() => ({}));
+    const u = (j.users || [])[0];
+    if (!u || !u.localId) return Response.json({ ok: false, error: "login not valid" });
+    const key = "vacct:" + u.localId;
+    let vuid = await env.KV.get(key);
+    if (!vuid) { vuid = String(b.vuid || "").replace(/\D/g, "").slice(0, 12); if (vuid) await env.KV.put(key, vuid); }
+    const name = (u.displayName || "").slice(0, 30);
+    await env.KV.put("vlog:" + b.c, JSON.stringify({ uid: vuid || "", name, acct: u.localId, how: u.phoneNumber ? "phone" : "google" }),
+                     { expirationTtl: 900 });
+    return Response.json({ ok: true });
+  }
+  if (p === "/vibe/login/get") {
+    const c = url.searchParams.get("c") || "";
+    if (!okCode(c) || !env.KV) return Response.json({ ok: false });
+    const v = await env.KV.get("vlog:" + c);
+    if (!v) return Response.json({ ok: false, wait: true }, { headers: { "cache-control": "no-store" } });
+    await env.KV.delete("vlog:" + c);
+    return Response.json(Object.assign({ ok: true }, JSON.parse(v)), { headers: { "cache-control": "no-store" } });
+  }
+  return null;
+}
+
 // ---- Second (voice + live app): its repo is private too, same idea ----
 //   /second          -> download page,  /second/apk -> newest APK (most phones),
 //   /second/old      -> APK for old 32-bit phones,  /second/version -> newest build number
@@ -493,6 +570,7 @@ export default {
         if (!env.KV) return Response.json({ blocked: false, error: "KV missing" });
         return await banRoutes(req, env, url);
       }
+      if (url.pathname.startsWith("/vibe/login")) { const vl = await vibeLogin(req, env, url); if (vl) return vl; }
       if (url.pathname === "/vibe" || url.pathname === "/vibe/") {        // VIBE WORLD: short download page
         return new Response(`<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>VIBE WORLD</title><style>body{margin:0;font-family:system-ui;background:radial-gradient(circle at top,#7b3cff,#120824);color:#fff;
