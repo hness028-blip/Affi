@@ -48,6 +48,16 @@ DEFAULT_LINKS = [
     ("SERVERS - GitHub tokens", "https://github.com/settings/personal-access-tokens"),
     ("SERVERS - Agora console", "https://console.agora.io"),
     ("SERVERS - Google Play Console", "https://play.google.com/console"),
+    ("SERVERS - Facebook developers", "https://developers.facebook.com/apps"),
+    ("SERVERS - Shutup worker settings", "https://dash.cloudflare.com/?to=/:account/workers/services/view/shutup/production/settings"),
+    # ---- CODES (not secret: IDs to copy; passwords and tokens are never kept here) ----
+    ("CODES - Owner ID (both apps)", "143"),
+    ("CODES - Agora App ID", "c9f3ba0fb7904dbc95249f297f237b20"),
+    ("CODES - Second Firebase project", "second-641ea"),
+    ("CODES - Second app package", "com.shutup.second"),
+    ("CODES - Google web client ID", "101628795280-c3n07mvhajpsn6la7e73sijurqngk50p.apps.googleusercontent.com"),
+    ("CODES - App signing SHA1", "5B:F6:5F:0D:4F:7C:D5:B1:C7:07:1E:85:BE:08:A2:BB:B8:CC:89:45"),
+    ("CODES - Cloudflare secret names", "shutup: GH_TOKEN, SECOND_TOKEN, GEMINI_KEY, ADMIN_PASS | voicechat: ADMIN_PASS, AGORA_CERT | second-ai: CLAUDE_KEY, OWNER_PASS"),
 ]
 # spoken words -> which link
 ALIASES = [
