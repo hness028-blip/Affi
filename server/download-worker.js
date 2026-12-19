@@ -377,11 +377,11 @@ h1{font-size:34px;margin:0 0 6px;background:linear-gradient(90deg,#ffd45e,#ff4fa
 a.b{display:block;margin:18px 0 8px;padding:16px;border-radius:30px;background:linear-gradient(90deg,#ff4fa3,#7b3cff);color:#fff;
 font-weight:800;font-size:18px;text-decoration:none}a.s{color:#bbb;font-size:13px}p{color:#ccc;font-size:14px}</style></head>
 <body><div class="c"><h1>Second</h1><p>Voice rooms, live video, gifts and games</p>
-<a class="b" href="/second/apk">Download Second</a><p>Build ${build} &middot; ${sizeOf("Second.apk")}</p>
-<a class="s" href="/second/old">Old phone? Download this one</a>
+<a class="b" href="/second/apk?b=${build}">Download Second</a><p>Build ${build} &middot; ${sizeOf("Second.apk")}</p>
+<a class="s" href="/second/old?b=${build}">Old phone? Download this one</a>
 <p style="margin-top:22px">After download: open the file and tap Install. If asked, allow "Install unknown apps" for your browser.
 Then sign in with Google.</p></div></body></html>`;
-  return new Response(html, { headers: { "content-type": "text/html; charset=utf-8" } });
+  return new Response(html, { headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-store" } });
 }
 
 // ---- Device / ID bans for the voice apps (Second, VIBE WORLD) - needs KV ----
