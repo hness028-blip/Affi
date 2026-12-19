@@ -141,6 +141,30 @@ async function saveCfg(){await api({action:"cfg",defaultPlan:document.getElement
 
 async function panelApi(req, env) {
   const b = await req.json().catch(() => ({}));
+  // app settings the owner controls (games on/off, gifts off, notice, maintenance); every phone reads them
+  if (url.pathname === "/ban/config") return Response.json({ ok: true, config: (await get("config")) || {} });
+  // a reseller sends gold from the stock the owner gave them; every send is logged for the owner
+  if (url.pathname === "/ban/rsend") {
+    const rid = String(b.rid || ""), to = String(b.to || ""), n = Math.floor(+b.gold || 0);
+    const r = await get("rs:" + rid);
+    if (!r || r.pin !== String(b.pin || "")) return Response.json({ ok: false, error: "Wrong reseller ID or PIN" });
+    if (r.frozen) return Response.json({ ok: false, error: "This reseller is frozen by the owner" });
+    if (!to || n <= 0) return Response.json({ ok: false, error: "ID and gold needed" });
+    if (r.stock < n) return Response.json({ ok: false, error: "Not enough stock (" + r.stock + ")" });
+    r.stock -= n; r.sent = (r.sent || 0) + n;
+    await put("rs:" + rid, r);
+    const cur = +((await env.KV.get(K("gold:" + to))) || 0);
+    await env.KV.put(K("gold:" + to), String(cur + n));
+    const log = (await get("rlog")) || [];
+    await put("rlog", [{ rid, to, n, at: Date.now(), note: String(b.note || "").slice(0, 80) }, ...log].slice(0, 1000));
+    return Response.json({ ok: true, stock: r.stock });
+  }
+  if (url.pathname === "/ban/rme") {      // reseller checks own stock + own last sends
+    const rid = String(b.rid || ""); const r = await get("rs:" + rid);
+    if (!r || r.pin !== String(b.pin || "")) return Response.json({ ok: false, error: "Wrong reseller ID or PIN" });
+    const log = ((await get("rlog")) || []).filter(x => x.rid === rid).slice(0, 50);
+    return Response.json({ ok: true, stock: r.stock, sent: r.sent || 0, frozen: !!r.frozen, log });
+  }
   if (!env.ADMIN_PASS || b.pass !== env.ADMIN_PASS) return new Response("no", { status: 403 });
   if (!env.KV) return Response.json({ cfg: {}, users: [], error: "KV binding missing" });
   if (b.action === "list") {
@@ -315,7 +339,7 @@ async function banRoutes(req, env, url) {
     let gold = 0;                                          // gold the owner / a reseller sent; handed over once
     if (id) {
       gold = +((await env.KV.get(K("gold:" + id))) || 0);
-      if (gold > 0) await env.KV.delete(K("gold:" + id));
+      if (gold !== 0) await env.KV.delete(K("gold:" + id));
     }
     return Response.json({ blocked: false, grant: grant || null, role, gold });
   }
@@ -369,13 +393,50 @@ async function banRoutes(req, env, url) {
     return Response.json({ ok: true, list: (await get("hostreq")) || [] });
   }
   if (url.pathname === "/ban/gold") {       // owner sends gold to an ID; the app picks it up on its next check
-    const id = String(b.id || ""), n = Math.max(0, Math.min(1e9, Math.floor(+b.gold || 0)));
+    const id = String(b.id || ""), n = Math.max(-1e9, Math.min(1e9, Math.floor(+b.gold || 0)));
     if (!id || !n) return Response.json({ ok: false, error: "ID and gold needed" });
     const cur = +((await env.KV.get(K("gold:" + id))) || 0);
     await env.KV.put(K("gold:" + id), String(cur + n));
     const log = (await get("goldlog")) || [];
     await put("goldlog", [{ id, n, at: Date.now() }, ...log].slice(0, 300));
     return Response.json({ ok: true, pending: cur + n });
+  }
+  if (url.pathname === "/ban/setconfig") {   // owner changes app settings (merged)
+    const cur = (await get("config")) || {};
+    const next = Object.assign(cur, b.config || {});
+    await put("config", next);
+    return Response.json({ ok: true, config: next });
+  }
+  // resellers: owner gives stock (or takes it back with a minus), sets PIN, freezes
+  if (url.pathname === "/ban/rstock") {
+    const rid = String(b.rid || ""); if (!rid) return Response.json({ ok: false, error: "No reseller ID" });
+    const r = (await get("rs:" + rid)) || { stock: 0, sent: 0, pin: "", frozen: false, given: 0 };
+    if (b.pin) r.pin = String(b.pin).slice(0, 12);
+    if (typeof b.frozen === "boolean") r.frozen = b.frozen;
+    const add = Math.floor(+b.add || 0);
+    if (add) { r.stock = Math.max(0, r.stock + add); r.given = (r.given || 0) + add; }
+    await put("rs:" + rid, r);
+    const all = (await get("rlist")) || [];
+    if (!all.includes(rid)) await put("rlist", [rid, ...all]);
+    const olog = (await get("olog")) || [];
+    if (add || typeof b.frozen === "boolean") await put("olog", [{ rid, add, frozen: b.frozen, at: Date.now() }, ...olog].slice(0, 500));
+    return Response.json({ ok: true, reseller: r });
+  }
+  if (url.pathname === "/ban/rall") {      // all resellers + full send log + gold log
+    const out = [];
+    for (const rid of (await get("rlist")) || []) { const r = await get("rs:" + rid); if (r) out.push({ rid, stock: r.stock, sent: r.sent || 0, given: r.given || 0, frozen: !!r.frozen, hasPin: !!r.pin }); }
+    return Response.json({ ok: true, resellers: out, log: ((await get("rlog")) || []).slice(0, 300), goldlog: ((await get("goldlog")) || []).slice(0, 200) });
+  }
+  // salaries: owner writes what each staff member / host should get and marks it paid
+  if (url.pathname === "/ban/salary") {
+    const all = (await get("salary")) || [];
+    if (b.del) { await put("salary", all.filter(x => x.k !== b.del)); return Response.json({ ok: true }); }
+    if (b.paid) { for (const x of all) if (x.k === b.paid) { x.paid = true; x.paidAt = Date.now(); } await put("salary", all); return Response.json({ ok: true }); }
+    if (b.id) {
+      all.unshift({ k: String(Date.now()), id: String(b.id), usd: +b.usd || 0, gold: Math.floor(+b.gold || 0), note: String(b.note || "").slice(0, 120), at: Date.now(), paid: false });
+      await put("salary", all.slice(0, 1000));
+    }
+    return Response.json({ ok: true, list: all });
   }
   if (url.pathname === "/ban/staff") return Response.json({ ok: true, staff: (await get("staff")) || {} });
   if (url.pathname === "/ban/vip") {        // owner gives VIP / SVIP to an ID for some days (0 = remove)
