@@ -103,6 +103,18 @@ public class AffiLive {
         if ("phone_action".equals(name)) {
             JSONObject ar = c.optJSONObject("args");
             String act = ar == null ? "" : ar.optString("a", "").toLowerCase(java.util.Locale.ROOT);
+            // Gemini kept opening Google by itself: a web search runs only when HE said search/dhoondo
+            if ((act.equals("search") || act.equals("web") || act.equals("google") || act.equals("search_read"))
+                    && System.currentTimeMillis() - lastSearchWord > 20000) {
+                sendToolResult(id, name, "Not done: he did not ask for a search, so nothing was opened. "
+                        + "Answer him yourself from what you know. Apps are opened by ShutUp itself when he says 'X kholo'.");
+                return;
+            }
+            // opening apps is done by ShutUp from his words; skip a second open right after
+            if ((act.equals("open_app") || act.equals("open")) && System.currentTimeMillis() - lastAuto < 6000) {
+                sendToolResult(id, name, "ShutUp already opened it for him. Just say it is open.");
+                return;
+            }
             if (act.equals("read_screen") || act.equals("look") || act.equals("see_screen")
                     || act.equals("search_read")) {
                 eyes(id, name, act, ar == null ? "" : ar.optString("q", ar.optString("text", "")));
@@ -170,7 +182,10 @@ public class AffiLive {
             "बस", "yaar", "यार", "acha", "achha", "अच्छा", "haan", "हाँ", "हां", "ji", "जी", "اوکے", "بس", "یار",
             "ہاں", "جی", "کرو", "کر", "اور", "میں", "پر", "گوگل", "سرچ"));
 
+    private static volatile long lastSearchWord = 0;
     private static void heardPiece(String t) {
+        String lt = t.toLowerCase(java.util.Locale.ROOT);
+        for (String w : SEARCH_W) if (lt.contains(w)) { lastSearchWord = System.currentTimeMillis(); break; }
         synchronized (jHeard) {
             jHeard.append(t);
             jHeardAt = System.currentTimeMillis();
@@ -273,7 +288,7 @@ public class AffiLive {
 
     // ---- app names it has learned: what he said -> the app's real name (kept on the phone) ----
     private static android.content.SharedPreferences names() {
-        return AffiDo.app == null ? null : AffiDo.app.getSharedPreferences("affi_app_names", 0);
+        return AffiDo.app == null ? null : AffiDo.app.getSharedPreferences("affi_app_names2", 0);
     }
 
     private static String learned(String spoken) {
@@ -331,6 +346,19 @@ public class AffiLive {
         return d[a.length()][b.length()] <= 1;
     }
 
+    /** True when what he said really sounds like the app's name (so it is safe to remember). */
+    private static boolean related(String spoken, String label) {
+        String a = soundKey(roman(spoken));
+        if (a.length() < 2) return false;
+        for (String part : (label + " " + label.replace(" ", "")).split("[\\s.\\-:]+")) {
+            String b = soundKey(part);
+            if (b.length() < 2) continue;
+            if (a.equals(b) || (a.length() >= 3 && b.startsWith(a)) || (b.length() >= 3 && a.startsWith(b)) || near(a, b))
+                return true;
+        }
+        return false;
+    }
+
     /** Opens the app whose name sounds like what he said; returns its label or null. */
     private static String openBySound(String spoken) {
         try {
@@ -371,7 +399,7 @@ public class AffiLive {
                 }
                 if (bestLabel != null && best >= 0.85) got = tryOpen(bestLabel);
             }
-            if (got != null) learn(spoken, got);
+            if (got != null && related(spoken, got)) learn(spoken, got);   // never remember a wrong match
             return got;
         } catch (Throwable ignored) { }
         return null;
@@ -388,6 +416,7 @@ public class AffiLive {
         String low = t.toLowerCase(java.util.Locale.ROOT);
         boolean search = false, read = false;
         for (String w : SEARCH_W) if (low.contains(w)) { search = true; break; }
+        if (search) lastSearchWord = System.currentTimeMillis();
         if (!search) for (String w : READ_W) if (low.contains(w)) { read = true; break; }
         // --- "yaad rakho X": saved on the phone right away (ShutUp shows it under Memories)
         String[] REM = {"yaad rakho", "yaad rakhna", "yad rakho", "याद रखो", "याद रखना", "یاد رکھو", "یاد رکھنا", "remember"};
@@ -673,7 +702,10 @@ public class AffiLive {
             String sys = systemText + " He talks slowly and mixes Urdu, Punjabi and English: "
                     + "wait for him to finish, understand the meaning even if words are unclear, and "
                     + "ask him to repeat only when you really could not understand. Do phone jobs "
-                    + "at once with the tools, no confirmation questions.";
+                    + "at once with the tools, no confirmation questions. Do exactly what he says, nothing else. "
+                    + "Never open Google or a web search unless he clearly says search / dhoondo / talash: "
+                    + "for questions, answer from your own knowledge. When he says to open an app, ShutUp opens it "
+                    + "itself - do not call a tool for it and do not open a browser instead.";
             setup.put("systemInstruction", new JSONObject().put("parts",
                     new JSONArray().put(new JSONObject().put("text", sys))));
             if (advanced) {

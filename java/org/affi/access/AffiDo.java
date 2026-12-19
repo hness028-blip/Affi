@@ -170,15 +170,17 @@ public class AffiDo {
             String label = norm(String.valueOf(r.loadLabel(pm)));
             String pkg = r.activityInfo.packageName.toLowerCase(Locale.ROOT);
             int sc = 0;
+            // strict: short or partial words used to match Google's package (com.google...) and open Google
             if (label.equals(want)) sc = 100;
-            else if (label.startsWith(want)) sc = 80;
-            else if (label.contains(want)) sc = 60;
-            else if (want.contains(label) && label.length() > 2) sc = 50;
-            else if (pkg.contains(want)) sc = 40;
+            else if (want.length() >= 3 && label.startsWith(want)) sc = 80;
+            else if (want.length() >= 4 && label.contains(want)) sc = 60;
+            else if (want.contains(label) && label.length() >= 4) sc = 50;
+            else if (want.length() >= 5 && !want.equals("google") && !want.equals("android")
+                    && pkg.substring(pkg.lastIndexOf('.') + 1).startsWith(want)) sc = 40;
             else sc = similar(label, want);
             if (sc > bestScore) { bestScore = sc; best = r; }
         }
-        if (best == null || bestScore < 30) return "'" + name + "' naam ki app phone mein nahi mili";
+        if (best == null || bestScore < 35) return "'" + name + "' naam ki app phone mein nahi mili";
         if (isPrivate(best.activityInfo.packageName) || isPrivate(String.valueOf(best.loadLabel(pm)))) return NO;
         Intent it = new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER);
         it.setComponent(new ComponentName(best.activityInfo.packageName, best.activityInfo.name));
