@@ -19,6 +19,7 @@ jobs:
           TOK: ${{ secrets.CF_API_TOKEN || vars.CF_API_TOKEN }}
           ACC: ${{ secrets.CF_ACCOUNT_ID || vars.CF_ACCOUNT_ID }}
         run: |
+          if [ -n "$TOK" ] && [ -z "$ACC" ]; then ACC=$(curl -sS "https://api.cloudflare.com/client/v4/accounts" -H "Authorization: Bearer $TOK" | python3 -c "import sys,json; r=json.load(sys.stdin)['result']; print(r[0]['id'] if r else '')"); fi
           if [ -z "$TOK" ] || [ -z "$ACC" ]; then echo "missing: token=${#TOK} account=${#ACC} chars"; exit 1; fi
           cp server/download-worker.js /tmp/w.mjs && node --check /tmp/w.mjs
           META='{"main_module":"download-worker.js","compatibility_date":"2024-09-01","keep_bindings":["kv_namespace","secret_text","plain_text"]}'
